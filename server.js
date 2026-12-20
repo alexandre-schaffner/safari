@@ -8,6 +8,8 @@ const db =
 await init(db, agency, agency === "demo");
 const files = {
   "/neutral-forms.css": "neutral-forms.css",
+  "/tour.js": "tour.js",
+  "/tour.css": "tour.css",
   "/renew.js": "renew.js",
   "/catalog-extra.js": "catalog-extra.js",
   "/catalog-extra.css": "catalog-extra.css",

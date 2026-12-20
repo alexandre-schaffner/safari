@@ -21,6 +21,10 @@ Pour ouvrir une agence vierge, arrêter le serveur et lancer `AGENCY=atelier bun
 - Enregistrer crée une version sur la même référence. Les nouveaux numéros sont séquentiels par client. Le serveur reprend les tarifs contractuels et fige les lignes, les paramètres, le client et les résultats dans versions.data. Les anciennes versions sont consultables via V ou Historique. Quand un tarif change, sélectionner sa variante actualisée pour le reprendre. Les brouillons restent en mémoire jusqu’à l’enregistrement.
 - Fiche de coût pour contrôle interne. Dans Présentation client, Options permet de choisir la devise, la visibilité, les sauts de page et l’ordre des quinze blocs. Imprimer / PDF ou exporter en RTF. Le RTF de la fiche de coût contient des informations internes. Pour le client, exporter depuis Présentation client. Désactiver les en-têtes du navigateur si nécessaire. Vérifier les alertes et les textes avant envoi.
 
+## Visite guidée
+
+Au premier lancement dans un navigateur, une visite guidée présente l’éditeur de devis puis chaque rubrique, avec la manière de s’en servir. Elle se relance depuis **Visite guidée** dans la navigation. Flèches pour avancer ou reculer, Échap pour quitter. La visite ne modifie aucune donnée et ramène à l’écran de départ. La logique vit dans `tour.js`, le style dans `tour.css`.
+
 ## Saisie rapide
 
 Dans les formulaires de saisie, utiliser les flèches pour changer de rubrique depuis un onglet. Cmd + Entrée ou Ctrl + Entrée valide le formulaire actif. Échap propose de conserver la saisie si des valeurs ont changé. Pour un devis existant, le pied du formulaire affiche le prix par personne et son écart avec le devis ouvert. Appliquer ou Valider modifie le brouillon. Enregistrer dans l’éditeur crée la version sur disque.

@@ -1,4 +1,5 @@
 import { batchDialog, renew } from "./renew.js";
+import { offerTour, startTour, tourButton } from "./tour.js";
 import {
   catalogTypes,
   extraFields,
@@ -175,7 +176,7 @@ function render() {
       )
       .join(
         "",
-      )}<span class="space"></span><small>${agency === "demo" ? "Madagascar · Démo" : esc(agency)}</small></nav></header><main>${section ? list() : editor()}</main>`;
+      )}<span class="space"></span>${tourButton()}<small>${agency === "demo" ? "Madagascar · Démo" : esc(agency)}</small></nav></header><main>${section ? list() : editor()}</main>`;
   if (section) {
     enhanceList(section, db);
     enhanceCatalogList(section, category, db);
@@ -1923,7 +1924,19 @@ document.onchange = (e) => {
   if (el.id === "markup") el.value = q.markup;
   if (el.dataset.k) el.value = q.stops[el.dataset.i][el.dataset.k];
 };
+// The tour drives views directly so it never runs data actions.
+const tourApp = {
+  hasQuote: () => !!q,
+  where: () => ({ section, tab }),
+  go(next, pane) {
+    section = next;
+    if (pane != null) tab = pane;
+    render();
+    scrollTo(0, 0);
+  },
+};
 document.onclick = async (e) => {
+  if (e.target.closest(".tour-start")) return startTour(tourApp);
   const button = e.target.closest("[data-a]");
   if (!button) return;
   button.disabled = true;
@@ -1944,6 +1957,7 @@ window.onbeforeunload = (e) => {
 try {
   db = await api();
   openVersion(db.versions[0]);
+  offerTour(tourApp);
 } catch (e) {
   $("#root").textContent = "Ouverture impossible · " + e.message;
 }
