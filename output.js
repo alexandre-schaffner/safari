@@ -1,3 +1,4 @@
+import { displayRate } from "./currencies.js";
 import { validPhoto } from "./catalog-extra.js";
 import { serviceOrder, serviceTime } from "./contract-extra.js";
 import { roomSummary } from "./quote-extra.js";
@@ -91,25 +92,23 @@ export function applyClientLayout(q, versions) {
   );
   if (chosen) Object.assign(q, chosen);
   const preferred = q.customer?.preferredCurrency;
-  if (["EUR", "MGA", "USD"].includes(preferred)) q.outputCurrency = preferred;
+  if (/^[A-Z]{3}$/.test(preferred)) q.outputCurrency = preferred;
 }
 function publicDocument(q, r, v) {
   const en = q.language === "Anglais";
   const local = (fr, engl) => (en ? engl : fr);
-  const currency = ["MGA", "USD"].includes(q.outputCurrency)
+  const currency = /^[A-Z]{3}$/.test(q.outputCurrency)
     ? q.outputCurrency
     : "EUR";
+  const digits = q.rates?.[currency]?.digits ?? (currency === "MGA" ? 0 : 2);
   const people = (n) =>
     n + local(" voyageur", " traveller") + (n > 1 ? "s" : "");
-  const rate =
-    currency === "USD"
-      ? q.usdPresentation
-      : currency === "MGA"
-        ? q.presentation
-        : 1;
+  const rate = displayRate(q);
   const fmt = new Intl.NumberFormat(local("fr-FR", "en-GB"), {
     style: "currency",
     currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   });
   const day = new Intl.DateTimeFormat(local("fr-FR", "en-GB"), {
     day: "numeric",
@@ -167,6 +166,13 @@ function publicDocument(q, r, v) {
   const images = new Set();
   const showPhotos = layout(q).find((x) => x.key === "photos").visible;
   function photo(record) {
+    addPhoto(record);
+    for (const file of [...(record.gallery || [])].sort(
+      (a, b) => a.rank - b.rank,
+    ))
+      addPhoto(file);
+  }
+  function addPhoto(record) {
     const src = record.photo;
     if (
       !showPhotos ||
@@ -200,7 +206,12 @@ function publicDocument(q, r, v) {
     add("route", s.description);
     for (const l of serviceOrder(s.items)) {
       const a = l.rate;
-      if (a.hide === "Oui" || (a.kind === "Guide" && q.guide === "Sans guide"))
+      if (
+        l.costState === "Exclu" ||
+        l.beneficiary === "Chauffeur" ||
+        a.hide === "Oui" ||
+        (a.kind === "Guide" && q.guide === "Sans guide")
+      )
         continue;
       const publicName =
         l.direction === "Retour" && a.returnName ? a.returnName : a.name;
@@ -355,15 +366,29 @@ const html = (text) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
+function figure({ src, text, page }) {
+  return `<figure style="margin:18px 0;break-inside:avoid;${page ? "break-before:page" : ""}"><img style="width:100%;max-height:300px;object-fit:contain" src="${src}" alt=""><figcaption>${html(text)}</figcaption></figure>`;
+}
 export function presentation(q, r, v, context) {
   if (q.outputModel === "Devis détaillé")
-    return detailedQuote(q, r, v, context);
+    return detailedQuote(
+      q,
+      r,
+      v,
+      context,
+      layout(q).some((x) => x.key === "photos" && x.visible)
+        ? publicDocument(q, r, v)
+            .filter((x) => x.type === "photo")
+            .map(figure)
+            .join("")
+        : "",
+    );
   return (
     '<article class="paper">' +
     publicDocument(q, r, v)
       .map(({ type, text, page, src }) =>
         type === "photo"
-          ? `<figure style="margin:18px 0;break-inside:avoid;${page ? "break-before:page" : ""}"><img style="width:100%;max-height:300px;object-fit:contain" src="${src}" alt=""><figcaption>${html(text)}</figcaption></figure>`
+          ? figure({ src, text, page })
           : `<${type}${page ? ' style="break-before:page"' : ""}>${html(text)}</${type}>`,
       )
       .join("") +
@@ -566,6 +591,15 @@ export function outputDialog(modal, q, change, versions = []) {
  <footer><button type="button" data-a="close">Annuler</button><button class="primary">Appliquer</button></footer></form>`;
   const form = modal.querySelector("form"),
     list = form.querySelector(".doc-list");
+  for (const [code, row] of Object.entries(q.rates || {}))
+    if (!["MGA", "EUR", "USD"].includes(code)) {
+      const opt = new Option(
+        code + " · " + (row.presentation || "cours manquant") + " / EUR",
+        code,
+      );
+      opt.disabled = !row.presentation;
+      form.elements.currency.add(opt);
+    }
   form.elements.currency.value = q.outputCurrency || "EUR";
   form.elements.language.value =
     q.language === "Anglais" ? "Anglais" : "Français";

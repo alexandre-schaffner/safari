@@ -1,3 +1,4 @@
+import { placeLabel, placeLinks } from "./places.js";
 import { shortest, fastest } from "./calc.js";
 
 export const catalogTypes = {
@@ -117,11 +118,17 @@ function placeIndex(db) {
     codes.set(code, (codes.get(code) || 0) + 1);
   }
   for (const x of records(db, "distances")) {
-    edges.add(key(x.origin));
-    edges.add(key(x.destination));
+    for (const k of ["origin", "destination"])
+      edges.add(
+        x[k + "Id"] && x[k + "Id"] !== "none" ? x[k + "Id"] : key(x[k]),
+      );
   }
   for (const x of db.suppliers) {
-    for (const id of [key(x.place), x.locationPreset].filter(Boolean)) {
+    for (const id of [
+      x.locationPreset && x.locationPreset !== "none"
+        ? x.locationPreset
+        : key(x.place),
+    ].filter(Boolean)) {
       if (!suppliers.has(id)) suppliers.set(id, []);
       suppliers.get(id).push(x);
     }
@@ -132,7 +139,7 @@ function placeIndex(db) {
       name = key(place.name);
     if (!code) issues.push("Code absent");
     else if (codes.get(code) > 1) issues.push("Code en double");
-    if (!edges.has(name)) issues.push("Aucun tronçon");
+    if (!edges.has(name) && !edges.has(place.id)) issues.push("Aucun tronçon");
     return {
       issues,
       suppliers: [
@@ -184,12 +191,46 @@ export function directoryRows(rows, mode, contracts) {
         return contracts
           .filter((c) => c.supplier === r.id)
           .map((c) => [r.name, c.name, c.detail, c.from, c.to]);
+      case "expired": {
+        const all = contracts.filter((c) => c.supplier === r.id);
+        return all.length &&
+          all.every(
+            (c) => c.to && c.to < new Date().toLocaleDateString("sv-SE"),
+          )
+          ? [
+              [
+                ...base,
+                r.place,
+                r.phone,
+                all
+                  .map((c) => c.to)
+                  .sort()
+                  .at(-1),
+              ],
+            ]
+          : [];
+      }
       case "without":
         return contracts.some((c) => c.supplier === r.id)
           ? []
           : [[...base, r.place, r.phone]];
       case "details":
-        return [[...base, r.country, r.region, r.place, r.description]];
+        return [
+          [
+            ...base,
+            r.country,
+            r.region,
+            r.place,
+            r.description,
+            r.kind,
+            r.address,
+            r.phone,
+            r.email,
+            r.website,
+            r.booking,
+            r.account,
+          ],
+        ];
       default:
         return [];
     }
@@ -236,8 +277,23 @@ function reports(section, db, dir) {
         "Région",
         "Localité",
         "Descriptif",
+        "Type",
+        "Adresse",
+        "Téléphone",
+        "Courriel",
+        "Site",
+        "Réservations",
+        "Comptabilité",
       ],
       services: ["Prestations", "Fournisseur", "Service", "Détail", "Du", "Au"],
+      expired: [
+        "Contrats expirés uniquement",
+        "Fournisseur",
+        "Chaîne",
+        "Localité",
+        "Téléphone",
+        "Dernière fin",
+      ],
       without: [
         "Sans contrat",
         "Fournisseur",
@@ -314,7 +370,13 @@ function routeDetail(db) {
   if (!lookup || !out) return;
   const options = db.suppliers
     .filter((s) => s.place || s.region)
-    .map((s) => [s.place || s.region, s.name + " · " + (s.place || s.region)]);
+    .map((s) => [
+      s.locationPreset && s.locationPreset !== "none"
+        ? s.locationPreset
+        : s.place || s.region,
+      s.name + " · " + (s.place || s.region),
+    ]);
+  options.push(...records(db, "places").map((p) => [p.id, placeLabel(p)]));
   const stops = localNames(db);
   const group = node("div", null, "supplier-lookup");
   for (const key of ["origin", "destination"]) {
@@ -325,8 +387,11 @@ function routeDetail(db) {
         key === "origin" ? "Départ fournisseur" : "Arrivée fournisseur",
         options,
         (val) => {
-          input.value = val;
+          input.value =
+            records(db, "places").find((x) => x.id === val)?.name || val;
           input.dispatchEvent(new Event("input", { bubbles: true }));
+          input.dataset.place = val;
+          pick.value = val;
         },
       );
       group.append(pick);
@@ -339,6 +404,7 @@ function routeDetail(db) {
         lookup.querySelector('[data-a="route"]').click();
     });
     input.addEventListener("input", () => {
+      delete input.dataset.place;
       out.textContent = "";
     });
   }
@@ -348,28 +414,20 @@ function routeDetail(db) {
   new MutationObserver(() => {
     steps.replaceChildren();
     if (!out.textContent) return;
-    const from = lookup.querySelector("#origin").value,
-      to = lookup.querySelector("#destination").value;
+    const start = lookup.querySelector("#origin"),
+      end = lookup.querySelector("#destination");
+    const from = start.dataset.place || start.value,
+      to = end.dataset.place || end.value;
     for (const [label, find] of [
       ["Distance", shortest],
       ["Durée", fastest],
     ]) {
-      const path = find(edges, from, to)?.path;
+      const { path, segments } = find(edges, from, to, true) || {};
       if (!path || path.length < 2) continue;
       const panel = node("details");
       panel.append(node("summary", label + " · détail des tronçons"));
-      const byKey = (x) => x.trim().toLowerCase();
       for (let i = 1; i < path.length; i++) {
-        const a = byKey(path[i - 1]),
-          b = byKey(path[i]);
-        const candidates = edges.filter(
-          (r) =>
-            (byKey(r.origin) === a && byKey(r.destination) === b) ||
-            (r.reverse === "Oui" &&
-              byKey(r.origin) === b &&
-              byKey(r.destination) === a),
-        );
-        const segment = find(candidates, path[i - 1], path[i]);
+        const segment = segments[i - 1];
         if (segment)
           panel.append(
             node(
@@ -411,7 +469,13 @@ export function enhanceCatalogList(section, category, db) {
     if (category === "places") {
       const { issues, suppliers } = diagnose(row);
       for (const issue of issues) el.append(node("span", issue, "ref-flag"));
-      extra = suppliers.map((s) => s.name).join(" · ");
+      const { related, free } = placeLinks(db, row);
+      extra = [
+        related.length ? "Liens · " + related.join(", ") : "",
+        free.length ? "Texte libre à vérifier · " + free.join(", ") : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
     } else if (category === "content")
       extra = [
         row.summary,
@@ -575,7 +639,11 @@ function photoWidget(form, data) {
     status.textContent = "Préparation de la photo…";
     try {
       const photo = await resize(source);
-      if (generation === revision) set(photo, caption.value);
+      if (generation === revision) {
+        set(photo, caption.value);
+        if (form.elements.fileName) form.elements.fileName.value = source.name;
+        state.dataset.file = source.name;
+      }
     } catch (error) {
       if (generation === revision) {
         status.textContent =
@@ -596,6 +664,8 @@ export function readCatalogExtras(form, data) {
   if (validPhoto(controls.state.value)) {
     data.photo = controls.state.value;
     data.photoCaption = controls.caption.value;
+    if (controls.state.dataset.file && !form.elements.fileName)
+      data.photoFile = controls.state.dataset.file;
   } else {
     delete data.photo;
     delete data.photoCaption;
@@ -603,6 +673,18 @@ export function readCatalogExtras(form, data) {
 }
 export function enhanceCatalogForm(form, db, data) {
   const f = form.elements;
+  if (["legs", "distances"].includes(data.category))
+    for (const key of ["origin", "destination"]) {
+      const input = f[key],
+        select = f[key + "Id"];
+      function sync() {
+        const place = db.catalog.find((p) => p.id === select.value);
+        input.readOnly = !!place;
+        if (place) input.value = place.name;
+      }
+      select.onchange = sync;
+      sync();
+    }
   const account = accountForms.get(form);
   if (account && f.booking && data.id) {
     account.state.activities = unique(
@@ -699,6 +781,7 @@ export function enhanceCatalogForm(form, db, data) {
   const stop = !!(f.nights && f.km);
   if (stop) suggest(f.namedItem("name"), local);
   if (
+    data.category === "pictures" ||
     data.category === "content" ||
     data.category === "legs" ||
     data.category === "agency" ||
@@ -706,6 +789,14 @@ export function enhanceCatalogForm(form, db, data) {
     stop
   ) {
     const copyPhoto = photoWidget(form, data);
+    const insertPictures = (x) => {
+      if (x.gallery?.length)
+        form
+          .querySelector("#rowsgallery")
+          ?.dispatchEvent(
+            new CustomEvent("insertPictures", { detail: x.gallery }),
+          );
+    };
     if (f.contentPreset) {
       for (const opt of f.contentPreset.options) {
         const source = records(db, "content").find((x) => x.id === opt.value);
@@ -721,6 +812,7 @@ export function enhanceCatalogForm(form, db, data) {
         if (source) {
           f.description.value = source.description || source.summary || "";
           copyPhoto(source.photo, source.photoCaption);
+          insertPictures(source);
         }
       });
     }
@@ -747,6 +839,7 @@ export function enhanceCatalogForm(form, db, data) {
               .filter(Boolean)
               .join("\n");
             if (x.photo) copyPhoto(x.photo, x.photoCaption);
+            insertPictures(x);
             pick.value = "";
           },
         );

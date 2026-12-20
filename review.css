@@ -1,0 +1,230 @@
+main > .tools.bar,
+.criteria,
+.ref-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.filter-pop {
+  max-height: 75vh;
+  overflow: auto;
+}
+.filter-fields select[multiple] {
+  height: auto;
+}
+:is(.filter-fields, .classify, .review-fields) input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
+.classify {
+  padding: 14px;
+  max-height: 70vh;
+  overflow: auto;
+}
+.classify > div {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.classify section {
+  flex: 1;
+}
+.classify fieldset,
+.operations fieldset {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.classify fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px;
+}
+.operations {
+  padding: 24px;
+  display: grid;
+  gap: 14px;
+}
+.operations button,
+.classify button {
+  margin: 4px;
+}
+.review-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 14px;
+  padding: 18px;
+  background: white;
+  border-radius: 12px;
+  align-items: end;
+}
+.review-fields label,
+.operations label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.review-fields :is(input, select),
+.operations select {
+  width: 100%;
+  min-width: 0;
+}
+.review-table {
+  overflow: auto;
+  background: white;
+  border-radius: 12px;
+}
+.review-table table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  width: 100%;
+  font-size: 13px;
+}
+.review-table :is(td, th) {
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--edge);
+  white-space: nowrap;
+}
+.review-table tr:hover {
+  background: var(--pale);
+}
+.review-table th {
+  color: var(--muted);
+}
+.directory .line .links {
+  width: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ref-row .ref-cell[data-label="ID"] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media print {
+  .review-fields,
+  .criteria,
+  .links,
+  .review-table button,
+  main > .page button,
+  main > .tools,
+  .directory .line[hidden] {
+    display: none !important;
+  }
+  .review-table {
+    overflow: visible;
+  }
+  .review-table table {
+    table-layout: fixed;
+    font-size: 7pt;
+  }
+  .review-table :is(td, th) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    padding: 3px;
+  }
+  .review-table th button {
+    display: inline !important;
+    font: inherit;
+    white-space: normal;
+    padding: 0;
+  }
+  .review-table tr:has(td button) > td:first-child,
+  .review-table .review-action {
+    display: none;
+  }
+}
+.review-target {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.quote-list .columns {
+  grid-template-columns:
+    minmax(0, 1.7fr) minmax(0, 1fr)
+    1fr 1fr 1fr 0.5fr 1fr 16px;
+  gap: 10px;
+}
+.quote-list.directory > div.columns {
+  padding-right: 180px;
+}
+.quote-list .line .columns {
+  min-width: 0;
+}
+.quote-list .columns small {
+  white-space: normal;
+}
+@media screen and (max-width: 1050px) {
+  .quote-list.directory > div.columns {
+    display: none;
+  }
+  .quote-list.directory .line .columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    font-size: 12px;
+  }
+  .quote-list .line .columns span:first-child {
+    grid-column: 1/-1;
+  }
+  .quote-list .line .columns span:nth-child(5)::before {
+    content: "Envoi ";
+  }
+  .quote-list .line .columns span:nth-child(6)::before {
+    content: "OPS ";
+  }
+  .quote-list .line .columns svg {
+    display: none;
+  }
+}
+@media print {
+  .quote-list.directory > div.columns {
+    padding-right: 18px;
+  }
+  .quote-list.directory .columns {
+    font-size: 9pt;
+  }
+}
+.cost-sheet {
+  padding: 24px;
+  max-width: 900px;
+  margin: 12px auto;
+}
+.cost-sheet dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.cost-sheet dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cost-sheet dd {
+  margin: 2px 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cost-sheet table {
+  width: 100%;
+}
+@media print {
+  .scenario-select {
+    display: none !important;
+  }
+  .cost-sheet {
+    margin: 0;
+    padding: 0;
+    font-size: 9pt;
+  }
+  .cost-sheet dl {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 7pt;
+  }
+  .cost-sheet dt {
+    font-size: 8pt;
+  }
+  .cost-sheet td,
+  .cost-sheet th {
+    padding: 4pt;
+  }
+}

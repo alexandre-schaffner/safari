@@ -1,3 +1,16 @@
+import { placeLabel, placeLinks } from "./places.js";
+import { resolveGallery } from "./pictures.js";
+import {
+  originals,
+  currencyCodes,
+  displayRate,
+  ratesAt,
+} from "./currencies.js";
+import { costSheet, scenarios } from "./cost-sheet.js";
+import { assignIds, isVehicle, statuses as costStates } from "./costing.js";
+import { assignment, cascade, geography, locationOf } from "./criteria.js";
+import { statuses, commercial } from "./departures.js";
+import { titles, renderReport, linkDialog, dossierView } from "./review.js";
 import { batchDialog, renew } from "./renew.js";
 import { afterRender, beforeRender, tickPrice, toast } from "./motion.js";
 import { offerTour, startTour, tourButton } from "./tour.js";
@@ -62,6 +75,11 @@ modal.oncancel = (e) => {
   e.preventDefault();
   closeDraft(modal);
 };
+let report,
+  reportData = [],
+  returnTo;
+let sheetIndex = 0,
+  doneOn;
 let db,
   agency,
   q,
@@ -114,6 +132,8 @@ async function api(input = {}, ready) {
   let json = await res.json();
   if (!res.ok) throw Error(json.error);
   agency = json.agency;
+  if (json.result?.currencies)
+    json.result.catalog.push(...json.result.currencies);
   return json.result;
 }
 const kinds = {
@@ -133,7 +153,12 @@ const tables = {
   suppliers: "Fournisseurs",
   contracts: "Contrats",
 };
-const tabs = ["Itinéraire", "Fiche de coût", "Présentation client"];
+const tabs = [
+  "Itinéraire",
+  "Coûts internes",
+  "Présentation client",
+  "Cost Sheet",
+];
 const latest = () => db.versions.find((x) => x.code === code);
 // Every version of the open quote, read on demand and kept until it changes.
 let trail = { key: "", rows: [] };
@@ -145,8 +170,9 @@ async function versionsOf(key) {
 }
 const archived = () => code && v !== latest()?.v;
 const history = () => archived() || (!dirty && q?.locked === "Oui");
-let baseline;
+let baseline, copyFrom;
 function openVersion(row) {
+  copyFrom = undefined;
   folded.clear();
   code = row?.code;
   v = row?.v;
@@ -158,6 +184,11 @@ function openVersion(row) {
         ...structuredClone(row.data),
       }
     : null;
+  if (q) assignIds(q);
+  sheetIndex = 0;
+  doneOn = row?.created
+    ? new Date(row.created).toLocaleDateString("sv-SE")
+    : undefined;
   baseline = JSON.stringify(q);
   dirty = false;
   tab = 0;
@@ -199,16 +230,79 @@ function render() {
       .join(
         "",
       )}<span class="space"></span>${tourButton()}<small>${agency === "demo" ? "Madagascar · Démo" : esc(agency)}</small></nav></header><main>${section ? list() : editor()}</main>`;
-  if (section) {
+  if (report) {
+    renderReport($("main"), report, db, reportData, async (row) => {
+      const type = report;
+      report = null;
+      if (!row) return render();
+      returnTo = type;
+      if (type === "costs") {
+        render();
+        return handle("edit:" + row.id);
+      }
+      if (dirty && !confirm("Abandonner les modifications ?")) {
+        report = type;
+        return;
+      }
+      openVersion(
+        type === "seriesList"
+          ? (await versionsOf(row.code)).find((x) => x.v === row.v)
+          : db.versions.find((x) => x.code === row.code),
+      );
+      if (row.i != null && !history())
+        await handle("item:" + row.i + ":" + row.j);
+      else if (row.i != null) {
+        const service = $(`[data-a="item:${row.i}:${row.j}"]`);
+        service?.scrollIntoView({ block: "center" });
+        service?.classList.add("review-target");
+      }
+    });
+  } else if (section) {
     enhanceList(section, db);
     enhanceCatalogList(section, category, db);
     if (section === "catalog") {
       searchCatalog();
+      if (category === "sumcost") {
+        let pos = -1;
+        for (const [text, step] of [
+          ["Début", 0],
+          ["Précédent", -1],
+          ["Suivant", 1],
+          ["Fin", Infinity],
+        ]) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = text;
+          b.onclick = () => {
+            const rows = document.querySelectorAll(
+              ".ref-line:not([hidden]) .ref-row",
+            );
+            pos = Math.max(0, Math.min(rows.length - 1, step ? pos + step : 0));
+            rows[pos]?.focus();
+          };
+          $(".ref-tools").append(b);
+        }
+      }
       // On narrow screens the index scrolls sideways: keep the open list in view.
       $(".ref-cat.is-on")?.scrollIntoView({
         block: "nearest",
         inline: "center",
       });
+    }
+    if (section === "quotes" || section === "contracts") {
+      const tools = $(".tools");
+      for (const key of section === "quotes"
+        ? ["services", "transport", "fees", "seriesList", "statistics"]
+        : ["costs"])
+        tools.insertAdjacentHTML(
+          "beforeend",
+          btn("report:" + key, titles[key], "", "ghost"),
+        );
+      if (section === "quotes")
+        tools.insertAdjacentHTML(
+          "beforeend",
+          btn("external", "Tour sans devis", "", "ghost"),
+        );
     }
     if (section === "contracts" && db.contracts.length)
       $(".tools").insertAdjacentHTML(
@@ -220,15 +314,34 @@ function render() {
       btn("printList", "Imprimer", "printer", "ghost"),
     );
   }
+  if (returnTo && !report)
+    $("main").insertAdjacentHTML(
+      "afterbegin",
+      btn(
+        "report:" + returnTo,
+        "Retour · " + titles[returnTo],
+        "arrow-left",
+        "ghost",
+      ),
+    );
   if (!section && !tab) refresh();
   else icons();
   afterRender(section || "quote:" + code, section ? "" : tab);
 }
 function list() {
+  if (report) return "";
   if (section === "catalog") return catalogList();
   const rows = section === "quotes" ? db.versions : db[section];
   const headings = {
-    quotes: ["Voyage", "Client", "Départ", "Prix / pers."],
+    quotes: [
+      "Voyage",
+      "Client",
+      "Départ",
+      "Prix / pers.",
+      "Envoi manuel",
+      "OPS",
+      "État",
+    ],
     clients: ["Client", "Marché", "Type", "Contact"],
     suppliers: ["Fournisseur", "Catégorie", "Localité", "Pays"],
     contracts: ["Prestation", "Catégorie", "Validité", "Tarif net"],
@@ -240,6 +353,10 @@ function list() {
         r.data.customer.name,
         day(r.data.start, true),
         money(offerFor(r.data).pp),
+        r.data.sentAt ||
+          (r.data.sent === "Oui" || r.data.status === "Envoyé" ? "Oui" : "—"),
+        db.links.some((l) => l.code === r.code && l.dossier) ? "Oui" : "Non",
+        commercial(r.data),
       ];
     if (section === "contracts")
       return [
@@ -252,7 +369,7 @@ function list() {
       ? [r.name, r.market, r.type, r.contact]
       : [r.name, r.kind, r.place, r.country];
   }
-  return `<div class="page bar"><h1>${sections[section]} <small>${rows.length}</small></h1>${btn("new", createLabels[section], "plus", "primary")}</div><div class="tools bar"><label class="search">${icon("search")}<input type="search" id="filter" placeholder="Rechercher dans la liste" aria-label="Rechercher"></label>${q ? btn("back", "Reprendre le devis", "arrow-left", "ghost") : ""}</div><article class="directory"><div class="columns">${headings[section].map((t) => "<span>" + t + "</span>").join("")}</div>${rows
+  return `<div class="page bar"><h1>${sections[section]} <small>${rows.length}</small></h1>${btn("new", createLabels[section], "plus", "primary")}</div><div class="tools bar"><label class="search">${icon("search")}<input type="search" id="filter" placeholder="Rechercher dans la liste" aria-label="Rechercher"></label>${q ? btn("back", "Reprendre le devis", "arrow-left", "ghost") : ""}</div><article class="directory ${section === "quotes" ? "quote-list" : ""}"><div class="columns">${headings[section].map((t) => "<span>" + t + "</span>").join("")}</div>${rows
     .map(
       (r) =>
         `<div class="line" data-keywords="${esc([r.group, r.team, r.data?.series, r.data?.seller, r.data?.arrival, r.data?.departure, r.closed === "Oui" ? "fermé" : "", db.suppliers.find((x) => x.id === r.supplier)?.name, r.contact, r.phone, r.email, r.role, ...(r.contacts || []).flatMap((x) => [x.person, x.firstName, x.email, x.phone, x.role])].join(" "))}"><button class="columns" data-a="${r.code ? "open:" + r.code : "edit:" + r.id}">${cells(
@@ -270,8 +387,13 @@ function list() {
                       ? (r.data.reference || "C" + r.code) +
                           " · V" +
                           r.v +
-                          " · " +
-                          (r.data.status || "Brouillon")
+                          db.links
+                            .filter((l) => l.code === r.code && l.series)
+                            .map(
+                              (l) =>
+                                " · " + l.series + " V" + l.v + " " + l.start,
+                            )
+                            .join("")
                       : r.ref || r.detail || r.group || "",
                   ) +
                   "</small>") +
@@ -279,7 +401,7 @@ function list() {
           )
           .join(
             "",
-          )}${icon(r.code ? "arrow-up-right" : "pencil")}</button>${section === "contracts" ? btn("extend:" + r.id, "", "copy", "ghost", "Copier vers une autre période") : ""}${r.code ? btn("copy:" + r.code, "", "copy", "ghost", "Dupliquer") : btn("delete:" + r.id, "", "trash-2", "danger", "Supprimer")}</div>`,
+          )}${icon(r.code ? "arrow-up-right" : "pencil")}</button>${section === "contracts" ? btn("extend:" + r.id, "", "copy", "ghost", "Copier vers une autre période") : ""}${r.code ? btn("links:" + r.code, "Départs · OPS", "", "links") : ""}${r.code ? btn("copy:" + r.code, "", "copy", "ghost", "Dupliquer") : btn("delete:" + r.id, "", "trash-2", "danger", "Supprimer")}</div>`,
     )
     .join(
       "",
@@ -294,26 +416,49 @@ function result() {
     };
   return calculate(q);
 }
-// UI SDK tabs give the three views arrow-key navigation and tab semantics.
+// UI SDK tabs give the views arrow-key navigation and tab semantics.
 // Only the selected view is rendered, so its panel is the one on the page.
 const viewTabs = () =>
-  `<ui-tabs id="view" class="view-tabs" value="${tab}"><ui-tabs-list aria-label="Vue du devis">${tabs.map((x, i) => `<ui-tabs-tab value="${i}"><button type="button" class="${i === tab ? "active" : ""}">${icon(["route", "calculator", "eye"][i])}${x}</button></ui-tabs-tab>`).join("")}</ui-tabs-list></ui-tabs>`;
+  `<ui-tabs id="view" class="view-tabs" value="${tab}"><ui-tabs-list aria-label="Vue du devis">${tabs.map((x, i) => `<ui-tabs-tab value="${i}"><button type="button" class="${i === tab ? "active" : ""}">${icon(["route", "calculator", "eye", "files"][i])}${x}</button></ui-tabs-tab>`).join("")}</ui-tabs-list></ui-tabs>`;
+function sheetPreview() {
+  const choices = scenarios(q);
+  if (!choices[sheetIndex]) sheetIndex = 0;
+  return (
+    '<label class="scenario-select">Pax Pattern<select id="sheetScenario">' +
+    choices
+      .map(
+        (label, i) =>
+          '<option value="' +
+          i +
+          '" ' +
+          (i === sheetIndex ? "selected" : "") +
+          ">" +
+          esc(label) +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>" +
+    costSheet(q, v, doneOn, sheetIndex)
+  );
+}
 function editor() {
   const r = result();
   return `<div class="top"><div class="bar"><div class="path">${btn("quotes", "Cotations", "arrow-left", "ghost")} / <b>${code ? esc(q.reference || "C" + code) : "Nouveau devis"}</b>${code ? btn("history", "V" + v, "history", "ghost") : ""}</div><div class="actions"><small id="state" class="${dirty ? "changed" : ""}" aria-live="polite">${history() ? "Lecture seule" : dirty ? "Non enregistré" : "Enregistré"}</small>${history() && !archived() ? btn("amend", "Amender", "copy", "primary") : history() ? btn("latest", "Version actuelle", "undo", "primary") : btn("settings", "Paramètres", "settings-2", "", "Paramètres du voyage") + btn("save", "Enregistrer", "save", "primary")}</div></div>
 <h1>${esc(q.title)}${history() ? "" : btn("rename", "", "pencil", "ghost", "Renommer le voyage")}</h1>
 <div class="meta"><span>${icon("building-2")}${esc(q.customer.name)}</span><span>${icon("calendar-days")}<span id="dates">${dates(r)}</span></span><span>${icon("users")}${r.people} voyageurs</span><span>${icon("moon")}<span id="duration">${duration(r)}</span></span></div>
-<div class="tabs">${viewTabs()}<div class="space"></div>${tab === 2 && !history() ? btn("output", "Options", "settings-2", "ghost") : ""}${tab ? btn("rtf", tab === 1 ? "RTF interne" : "RTF", "download", "ghost") : ""}${tab ? btn("print", tab === 2 ? "Imprimer / PDF" : "Imprimer", "printer", "ghost") : btn("foldAll", folded.size ? "Déplier" : "Replier", folded.size ? "unfold-vertical" : "fold-vertical", "ghost")}</div></div>
-<div class="grid ${tab === 2 ? "preview" : ""}"><ui-tabs-panel for="view" value="${tab}" as-child><section>${
+<div class="tabs">${viewTabs()}<div class="space"></div>${tab === 2 && !history() ? btn("output", "Options", "settings-2", "ghost") : ""}${tab && tab !== 3 ? btn("rtf", tab === 1 ? "RTF interne" : "RTF", "download", "ghost") : ""}${tab ? btn("print", tab >= 2 ? "Imprimer / PDF" : "Imprimer", "printer", "ghost") : btn("foldAll", folded.size ? "Déplier" : "Replier", folded.size ? "unfold-vertical" : "fold-vertical", "ghost")}</div></div>
+<div class="grid ${tab >= 2 ? "preview" : ""}"><ui-tabs-panel for="view" value="${tab}" as-child><section>${
     tab === 0
       ? `<fieldset ${history() ? "disabled" : ""}><div class="legend"><span>Étape et prestations</span><span>Détail</span><span>Qté × tarif</span><span>Coût net</span></div>${q.stops.map(stage).join("")}${btn("addstop", "Ajouter une étape", "plus", "wide")}</fieldset>`
       : tab === 1
         ? costs(r)
-        : presentation(q, r, v, {
-            agency: records("agency")[0],
-            supplier: (id) => db.suppliers.find((x) => x.id === id)?.name,
-          })
-  }</section></ui-tabs-panel>${tab === 2 ? "" : "<aside>" + summary(r) + "</aside>"}</div>`;
+        : tab === 3
+          ? sheetPreview()
+          : presentation(q, r, v, {
+              agency: records("agency")[0],
+              supplier: (id) => db.suppliers.find((x) => x.id === id)?.name,
+            })
+  }</section></ui-tabs-panel>${tab >= 2 ? "" : "<aside>" + summary(r) + "</aside>"}</div>`;
 }
 const dates = (r) =>
   q.until
@@ -348,10 +493,21 @@ function summary(r) {
         : 0;
   const groups = new Map();
   for (const l of r.lines)
-    if (l.kind !== "Guide" || q.guide === "Avec guide")
-      groups.set(l.kind, (groups.get(l.kind) || 0) + l.total);
-  const parts = [...groups].sort((a, b) => b[1] - a[1]);
-  return `<article class="summary"><div class="hero"><b>Prix par personne</b><div class="big" aria-live="polite">${money(o.pp)}</div><span>${delta ? (delta > 0 ? "+" : "") + money(delta) + " depuis V" + v : r.people + " voyageurs · " + (q.guide === "Les deux" ? "Sans guide" : esc(q.guide))}</span></div>
+    if (l.kind !== "Guide" || q.guide === "Avec guide") {
+      groups.set(
+        l.kind,
+        (groups.get(l.kind) || 0) + l.total - (l.driverAmount || 0),
+      );
+      if (l.driverAmount)
+        groups.set(
+          "Transport",
+          (groups.get("Transport") || 0) + l.driverAmount,
+        );
+    }
+  const parts = [...groups]
+    .filter(([, amount]) => amount !== 0)
+    .sort((a, b) => b[1] - a[1]);
+  return `<article class="summary"><div class="hero"><b>${r.provisional ? "Prix provisoire" : "Prix par personne"}</b><div class="big" aria-live="polite">${money(o.pp)}</div><span>${delta ? (delta > 0 ? "+" : "") + money(delta) + " depuis V" + v : r.people + " voyageurs · " + (q.guide === "Les deux" ? "Sans guide" : esc(q.guide))}</span></div>
 <div class="details">${q.guide === "Les deux" ? pair("Avec guide / pers.", money(r.guided.pp)) : ""}${pair("Coût net", money(o.net))}${q.priceMode === "Vente" ? pair("Écart vente − net", money(o.margin)) : hasSpecialRates() ? pair("Majorations combinées", money(o.margin)) : q.seasonMode === "Prorata" ? pair("Prorata · " + r.effectiveMarkup.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %", money(o.margin)) : pair("Majoration " + (history() ? q.markup + " %" : '<label class="percent"><input type="number" id="markup" aria-label="Majoration en pourcentage" min="0" max="1000" step="0.01" value="' + q.markup + '">%</label>'), money(o.margin))}${financialRows(o, pair, money)}${pair("Frais de dossier", money(o.fees))}${o.tax ? pair("Taxe · " + esc(q.taxBasis || "Majoration seule"), money(o.tax)) : ""}<hr>${pair("Prix de vente", money(o.sale))}<small>Change utilisé · 1 € = ${q.fx.toLocaleString("fr-FR")} Ar${q.usdFx ? " · " + q.usdFx + " USD" : ""}</small>${history() ? "" : btn("pricing", "Ajuster les prix", "sliders-horizontal", "wide")}</div></article>
 ${[...new Set(r.warnings)].map((w) => '<p class="warning">' + esc(w) + "</p>").join("")}
 ${o.net ? `<div class="breakdown"><b>Répartition des coûts</b><div class="strip">${parts.map(([k, x]) => '<i class="' + esc(k) + '" style="width:' + (100 * x) / o.net + '%"></i>').join("")}</div>${parts.map(([k, x]) => pair('<i class="' + esc(k) + '"></i>' + esc(k), money(x))).join("")}</div>` : ""}
@@ -372,20 +528,27 @@ function refresh() {
     $("#d" + i).textContent = "J" + (stageDay(i) + 1);
     $("#date" + i).textContent = day(date(q.start, stageDay(i)));
     lines.forEach((l, j) => {
-      $("#qty" + i + "_" + j).textContent = l.notes?.length
-        ? "Tarif ajusté"
-        : l.qty +
-          " × " +
-          (l.currency === "USD"
-            ? l.price.toLocaleString("fr-FR") + " USD"
-            : l.currency === "MGA" &&
-                l.price / q.fx !== Math.round((l.price / q.fx) * 100) / 100
-              ? l.price.toLocaleString("fr-FR") + " Ar"
-              : money(l.price / (l.currency === "MGA" ? q.fx : 1)));
-      $("#total" + i + "_" + j).textContent = guided(l)
-        ? "Exclu"
-        : (l.kind === "Guide" && q.guide === "Les deux" ? "Option + " : "") +
-          money(l.total);
+      $("#qty" + i + "_" + j).textContent =
+        !["EUR", "USD", "MGA"].includes(l.currency) && l.currency
+          ? l.qty + " × " + l.price + " " + l.currency
+          : l.notes?.length
+            ? "Tarif ajusté"
+            : l.qty +
+              " × " +
+              (l.currency === "USD"
+                ? l.price.toLocaleString("fr-FR") + " USD"
+                : l.currency === "MGA" &&
+                    l.price / q.fx !== Math.round((l.price / q.fx) * 100) / 100
+                  ? l.price.toLocaleString("fr-FR") + " Ar"
+                  : money(l.price / (l.currency === "MGA" ? q.fx : 1)));
+      $("#total" + i + "_" + j).textContent =
+        l.costState && l.costState !== costStates[0]
+          ? l.costState
+          : guided(l)
+            ? "Exclu"
+            : (l.kind === "Guide" && q.guide === "Les deux"
+                ? "Option + "
+                : "") + money(l.total);
     });
     $("#subtotal" + i).textContent = money(
       lines.reduce(
@@ -455,7 +618,7 @@ function costs(r) {
     .map((l) => {
       const extra = (l.guideExtra || 0) + (l.kind === "Guide" ? l.total : 0);
       const base = l.kind === "Guide" && q.guide !== "Avec guide" ? 0 : l.total;
-      return `<tr><td>${day(l.start)}</td><td>${esc(l.name)}<small>${esc(l.unit)} ${esc(l.notes?.join(" · "))}</small></td><td>${l.qty}</td><td>${l.price.toLocaleString("fr-FR")} ${esc(l.currency)}</td><td>${guided(l) ? "Exclu" : money(base)}</td>${both ? "<td>" + (extra ? money(extra) : "—") + "</td>" : ""}</tr>`;
+      return `<tr><td>${day(l.start)}</td><td>${esc(l.name)}<small>${esc(l.unit)} ${esc([...(l.notes || []), l.fx && "Cours " + l.fx + " · brut " + l.raw + " · majoration " + l.markup + " %"].filter(Boolean).join(" · "))}</small></td><td>${l.qty}</td><td>${l.price.toLocaleString("fr-FR")} ${esc(l.currency)}</td><td>${guided(l) ? "Exclu" : money(base)}</td>${both ? "<td>" + (extra ? money(extra) : "—") + "</td>" : ""}</tr>`;
     })
     .join("");
   const breakdown = (r.seasonBreakdown || [])
@@ -473,7 +636,13 @@ function costs(r) {
         " %",
     )
     .join("<br>");
-  return `<article><p><b>Coûts internes · ${esc(q.reference || (code ? "C" + code : "…"))}</b> · 1 € = ${esc(q.fx)} Ar${q.usdFx ? " · " + esc(q.usdFx) + " USD" : ""}</p><div class="scroll"><table><thead><tr><th>Date</th><th>Prestation</th><th>Qté</th><th>Tarif</th><th>Coût</th>${both ? "<th>+ guide</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div><p>Total net · ${money(o.net)} ${both ? "sans guide · " + money(r.guided.net) + " avec guide" : ""}</p><p>${q.priceMode === "Vente" ? "Écart vente − net" : hasSpecialRates() ? "Majorations combinées" : q.seasonMode === "Prorata" ? "Majoration proratisée · " + r.effectiveMarkup.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %" : "Majoration " + q.markup + " %"} · ${money(o.margin)}${breakdown ? "<small>" + breakdown + "</small>" : ""}${financialRows(o, (a, b) => "<br>" + a + " · " + b, money)}<br>Frais · ${money(o.fees)}<br>Taxe · ${money(o.tax)}<br><b>Vente · ${money(o.sale)}${both ? " sans guide · " + money(r.guided.sale) + " avec guide" : ""}</b></p>${comparisonTable(q, r)}${paymentReview()}</article>`;
+  return `<article><p><b>Coûts internes · ${esc(q.reference || (code ? "C" + code : "…"))}</b> · 1 € = ${esc(q.fx)} Ar${q.usdFx ? " · " + esc(q.usdFx) + " USD" : ""}</p><div class="scroll"><table><thead><tr><th>Date</th><th>Prestation</th><th>Qté</th><th>Tarif</th><th>Coût</th>${both ? "<th>+ guide</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div><p>${
+    r.sections
+      ? Object.entries(r.sections)
+          .map(([name, value]) => esc(name) + " · " + money(value))
+          .join(" / ") + "</p><p>"
+      : ""
+  }Total net · ${money(o.net)} ${both ? "sans guide · " + money(r.guided.net) + " avec guide" : ""}</p><p>${q.priceMode === "Vente" ? "Écart vente − net" : hasSpecialRates() ? "Majorations combinées" : q.seasonMode === "Prorata" ? "Majoration proratisée · " + r.effectiveMarkup.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %" : "Majoration " + q.markup + " %"} · ${money(o.margin)}${breakdown ? "<small>" + breakdown + "</small>" : ""}${financialRows(o, (a, b) => "<br>" + a + " · " + b, money)}<br>Frais · ${money(o.fees)}<br>Taxe · ${money(o.tax)}<br><b>Vente · ${money(o.sale)}${both ? " sans guide · " + money(r.guided.sale) + " avec guide" : ""}</b></p>${comparisonTable(q, r)}${paymentReview()}</article>`;
 }
 function clauseLibrary(field, kind) {
   if (!field) return;
@@ -521,7 +690,7 @@ function completeFromCatalog(f, key, group, keys) {
         if (f[target]) f[target].value = rec[source] ?? "";
   };
 }
-const num = (label, min = 0, max = 1e9, step = 0.01) => [
+const num = (label, min = 0, max = 1e9, step = 0.000001) => [
   label,
   "number",
   min,
@@ -599,6 +768,11 @@ const contacts = collection("Autres contacts", {
   phone: "Téléphone",
 });
 const catalogNames = {
+  pictures: "Photothèque",
+  currencies: "Devises",
+  sumcost: "SumCost",
+  families: "Familles de catégories",
+  tags: "Catégories",
   fees: "Frais de dossier",
   seasons: "Saisons",
   exchange: "Cours de change",
@@ -624,6 +798,11 @@ const preset = (title, k) =>
     ...records(k).map((x) => [x.id, x.name]),
   ]);
 const range = { from: ["Début", "date"], to: ["Fin", "date"] };
+const placeChoice = (label) =>
+  select(label, [
+    ["none", "Texte libre"],
+    ...records("places").map((p) => [p.id, placeLabel(p)]),
+  ]);
 const roads = ["Non précisée", "Goudronnée", "Piste", "Mixte"];
 const driveTime = (minutes) =>
   Math.floor(minutes / 60) +
@@ -631,8 +810,49 @@ const driveTime = (minutes) =>
   (minutes % 60 ? " " + String(minutes % 60).padStart(2, "0") : "");
 function catalogFields() {
   return {
+    ...(["legs", "distances"].includes(category)
+      ? {
+          originId: placeChoice("Origine liée"),
+          destinationId: placeChoice("Destination liée"),
+        }
+      : {}),
     name: "Nom",
     ...{
+      pictures: {
+        fileName: "Nom du fichier",
+        description: area("Description"),
+      },
+      currencies: {
+        iso: "Code ISO",
+        digits: int("Décimales", 0, 6),
+        inactive: yes("Désactivée"),
+        history: collection("Cours par euro", {
+          when: ["Date", "date"],
+          cost: num("Coût", 0.000001),
+          presentation: num("Présentation", 0.000001),
+          voucher: num("Voucher", 0.000001),
+        }),
+      },
+      sumcost: {
+        display: "Display · libellé",
+        capacity: int("Capacity · capacité", 1, Number.MAX_SAFE_INTEGER),
+      },
+      families: {
+        scope: select("Portée", [
+          ["suppliers", "Fournisseurs"],
+          ["contracts", "Contrats"],
+        ]),
+      },
+      tags: {
+        family: select(
+          "Famille",
+          records("families").map((x) => [
+            x.id,
+            x.name + " · " + tables[x.scope],
+          ]),
+        ),
+        inactive: yes("Désactivée"),
+      },
       fees: {
         fees: num("Montant"),
         currency,
@@ -716,6 +936,30 @@ function widgets(data, schema) {
       return `<details class="full"><summary>${label} · ${g.values.length}</summary><div id="rows${k}"></div><button type="button" id="more${k}">+ Ajouter une ligne</button></details>`;
     }
     value ??= type === "number" ? (a < 0 ? 0 : a) : "";
+    if (type === "select" && /(^|_)(currency|preferredCurrency)$/.test(k)) {
+      const codes = currencyCodes(db).filter(
+        (c) => a.includes("EUR") || c !== "EUR",
+      );
+      if (value && !codes.includes(value)) codes.push(value);
+      return (
+        "<label>" +
+        label +
+        '<select required name="' +
+        k +
+        '">' +
+        codes
+          .map(
+            (c) =>
+              "<option " +
+              (value === c ? "selected" : "") +
+              ">" +
+              esc(c) +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>"
+      );
+    }
     const inputType = /(^|_)email$/.test(k)
       ? "email"
       : /(^|_)phone$/.test(k)
@@ -753,6 +997,18 @@ function widgets(data, schema) {
         $("#rows" + g.key).append(row);
         g.rows.push({ row, prefix });
       };
+      if (g.key === "gallery")
+        $("#rowsgallery").addEventListener("insertPictures", (event) => {
+          for (const x of event.detail)
+            if (
+              !g.rows.some(
+                ({ row }) =>
+                  row.isConnected &&
+                  row.querySelector("select").value === x.picture,
+              )
+            )
+              add(x);
+        });
       g.values.forEach(add);
       const more = $("#more" + g.key);
       if (g.key === "links" && !g.fields.contract[2].length) {
@@ -857,10 +1113,17 @@ const fields = () => ({
     payments: terms,
   },
   suppliers: {
+    currency,
     name: "Nom",
     kind: select("Catégorie", Object.keys(kinds)),
     country: "Pays",
-    locationPreset: preset("Localité enregistrée", "places"),
+    locationPreset: select("Localité enregistrée", [
+      ["none", "Saisie libre"],
+      ...records("places").map((x) => [
+        x.id,
+        [x.name, x.region, x.country, x.ref].filter(Boolean).join(" · "),
+      ]),
+    ]),
     place: "Localité",
     address: "Adresse",
     group: "Groupe",
@@ -1008,11 +1271,43 @@ function form(
         yes,
       }),
     };
+  if (
+    schema.contentPreset ||
+    schema.nights ||
+    ["content", "legs"].includes(data.category)
+  ) {
+    const choices = db.catalog
+      .filter((p) => p.category === "pictures")
+      .map((p) => [
+        p.id,
+        p.name + " · " + (p.fileName || p.id) + " · " + p.health,
+      ]);
+    for (const x of data.gallery || [])
+      if (!choices.some(([id]) => id === x.picture))
+        choices.push([x.picture, "Copie figée · " + x.picture]);
+    schema.gallery = collection("Photothèque", {
+      picture: select("Photo", choices),
+      caption: "Légende",
+      rank: int("Ordre", 0, 999),
+    });
+  }
   const ui = widgets(data, schema);
   modal.innerHTML = `<form><div class="bar"><h2>${esc(title)}</h2>${btn("close", "", "x", "ghost", "Fermer")}</div><div class="fields">${ui.html}</div>${extra}<output></output><footer>${btn("close", "Annuler")}<button class="primary">${action}</button></footer></form>`;
   const f = $("form");
   ui.mount();
+  if (schema.gallery && !schema.gallery[2].picture[2].length) {
+    const add = f.querySelector("#moregallery");
+    add.disabled = true;
+    add.textContent = "Ajoutez une image dans la photothèque";
+  }
   const inputs = f.elements;
+  if (data.category === "currencies" && data.id) {
+    inputs.iso.readOnly = true;
+    if (originals[data.iso]) {
+      inputs.inactive.disabled = true;
+      f.querySelector("#rowshistory").closest("details").hidden = true;
+    }
+  }
   if (inputs.supplier && inputs.unit && !data.kind) {
     if (inputs.supplier.options.length > 1 && !data.supplier) {
       const prompt = new Option("Choisir un fournisseur…", "", true, true);
@@ -1036,9 +1331,28 @@ function form(
   prepareFlow(f);
   enhanceSelectors(f);
   setupContract(f, data, db.suppliers);
+  const readTags =
+    ["suppliers", "contracts"].includes(section) && schema.name
+      ? assignment(f, db, section, data)
+      : null;
+  if (data.id && ["families", "tags"].includes(data.category))
+    (inputs.scope || inputs.family).disabled = true;
+
   function values() {
     const draft = structuredClone(data);
     ui.read(f, draft);
+    if (schema.gallery) {
+      const files = [
+        ...(data.gallery || []).map((x) => ({
+          ...x,
+          id: x.picture,
+          category: "pictures",
+        })),
+        ...db.catalog,
+      ];
+      resolveGallery(draft, files);
+    }
+    if (readTags) draft.tags = readTags();
     normalizeQuoteDraft(f, draft);
     if (schema.driverMode) normalizeContract(f, draft);
     if (schema.booking || schema.lastQuote) normalizeAccount(f, draft);
@@ -1120,6 +1434,7 @@ function form(
   return f.elements;
 }
 function change(next) {
+  assignIds(next);
   calculate(next);
   q = next;
   dirty = true;
@@ -1154,11 +1469,17 @@ function settings(fresh, prices) {
     }),
     feePreset: preset("Barème de frais", "fees"),
     currency,
+    updateRates: yes("Actualiser les autres cours datés"),
     exchangePreset: preset("Cours enregistré", "exchange"),
     season: select("Saison", Object.entries(season)),
     markup: num("Majoration du coût (%)", 0, 1000),
     fees: num("Frais de base"),
     feeMode: select("Frais par", ["Groupe", "Personne", "Personne / jour"]),
+    protection: num(
+      "Protection de référence (%) · sans calcul automatique",
+      0,
+      1000,
+    ),
     tax: num("Taxe (%)", 0, 100),
     guide: select("Guide", ["Sans guide", "Avec guide", "Les deux"]),
     localGuides: int("Guides à loger avec guide"),
@@ -1190,6 +1511,7 @@ function settings(fresh, prices) {
       voucher: 4850,
       presentation: 4900,
       ...data,
+      updateRates: data.updateRates ? "Oui" : "Non",
     },
     prices
       ? pricing
@@ -1205,15 +1527,29 @@ function settings(fresh, prices) {
           departure: "Point de départ",
           displayClient: "Nom public du client",
           seller: "Vendeur",
+          hof: "HOF",
+          ready: yes("Prêt"),
+          valid: yes("Valide"),
           site: "Code du bureau",
           source: "Source de la demande",
           sent: yes("Devis envoyé · suivi manuel"),
           sentAt: ["Date d’envoi", "optional"],
+          displayDates: select("Display Dates", [
+            ["none", "Non précisé"],
+            "Oui",
+            "Non",
+          ]),
           validUntil: ["Valide jusqu’au", "optional"],
           inquiry: yes("Demande de renseignements"),
           series: "Série",
           locked: yes("Verrouiller à l’enregistrement"),
-          status: select("État", ["Brouillon", "Prêt", "Validé", "Envoyé"]),
+          status: select("État", [
+            "Brouillon",
+            "Prêt",
+            "Validé",
+            "Envoyé",
+            ...statuses,
+          ]),
           travelType: select("Type", [
             "Individuel",
             "Groupe",
@@ -1247,11 +1583,16 @@ function settings(fresh, prices) {
         x.language = x.customer.language || "Français";
         applyClientLayout(x, db.layouts);
       }
+      x.updateRates = x.updateRates === "Oui";
+      if (fresh || x.fxDate !== q?.fxDate || x.updateRates || !x.rates)
+        x.rates = ratesAt(db.catalog, x.fxDate);
       finishFinance(x, db);
       if (preview) return x;
       calculate(x);
       if (fresh) {
         folded.clear();
+        copyFrom = undefined;
+        doneOn = undefined;
         code = v = undefined;
         section = "";
         tab = 0;
@@ -1332,6 +1673,9 @@ function settings(fresh, prices) {
       if (f.sent.value === "Oui" && !f.sentAt.value)
         f.sentAt.value = new Date().toLocaleDateString("sv-SE");
     };
+    if (!data.ready && ["Prêt", "Validé", "Envoyé"].includes(data.status))
+      f.ready.value = "Oui";
+    if (!data.valid && data.status === "Validé") f.valid.value = "Oui";
     if (data.status === "Envoyé" && !data.sent) f.sent.value = "Oui";
     f.sent.addEventListener("change", () => {
       if (f.sent.value === "Non" && f.status.value === "Envoyé")
@@ -1339,6 +1683,9 @@ function settings(fresh, prices) {
     });
     f.sent.addEventListener("change", showSent);
     f.status.addEventListener("change", () => {
+      if (["Prêt", "Validé", "Envoyé"].includes(f.status.value))
+        f.ready.value = "Oui";
+      if (f.status.value === "Validé") f.valid.value = "Oui";
       if (f.status.value === "Envoyé") {
         f.sent.value = "Oui";
         showSent();
@@ -1351,6 +1698,75 @@ async function handle(action) {
   let [a, b, c] = action.split(":"),
     i = +b,
     j = +c;
+  if (a === "report") {
+    reportData = ["statistics", "seriesList"].includes(b)
+      ? await api({ op: b })
+      : [];
+    report = b;
+    returnTo = null;
+    section = b === "costs" ? "contracts" : "quotes";
+    return render();
+  }
+  if (a === "external")
+    return form(
+      "Recenser un tour existant sans devis",
+      {},
+      {
+        reference: "Référence",
+        owner: select("Client", options("clients")),
+        created: ["Création", "date"],
+        validity: ["Validité", "optional"],
+        hof: "HOF",
+        series: "Série",
+        cancelled: yes("Annulé"),
+      },
+      async (x) => {
+        await api({
+          op: "external",
+          data: { ...x, client: x.owner, cancelled: x.cancelled === "Oui" },
+        });
+        db = await api();
+        render();
+      },
+    );
+  if (a === "links") {
+    const source = async (key, n) => {
+      if (dirty && !confirm("Abandonner les modifications ?")) return;
+      modal.close();
+      openVersion((await versionsOf(key)).find((x) => x.v === n));
+    };
+    const show = async (id) =>
+      dossierView(
+        modal,
+        id,
+        await api({ op: "dossier", id }),
+        db.links.find((l) => l.dossier === id).cancelled,
+        source,
+        async (id) => {
+          await api({ op: "cancelOps", id });
+          db = await api();
+          render();
+          await show(id);
+        },
+      );
+    return linkDialog(
+      modal,
+      db,
+      await versionsOf(i),
+      async (input) => {
+        const result = await api(input);
+        db = await api();
+        render();
+        if (input.op === "ops") await show(result);
+        else {
+          modal.close();
+          notify("Départ rattaché à " + result);
+        }
+      },
+      show,
+      source,
+    );
+  }
   if (a === "close") return closeDraft(modal);
   if (a === "revise") {
     const visible = document.querySelectorAll(".directory .line");
@@ -1366,12 +1782,13 @@ async function handle(action) {
         notify(n + " contrat" + (n === 1 ? " révisé" : "s révisés"));
       },
       watchDraft,
+      currencyCodes(db),
     );
   }
   if (a === "printList") return window.print();
   if (a === "print" || a === "rtf") {
-    if (tab === 2 && q.outputCurrency === "USD" && !q.usdPresentation)
-      return notify("Renseignez le cours de présentation USD.");
+    if (tab === 2 && !displayRate(q))
+      return notify("Renseignez le cours de présentation.");
     if (tab === 2 && result().warnings.length)
       return notify("Corrigez les alertes avant impression.");
     if (a === "rtf") return downloadRtf(q, result(), v, tab === 1);
@@ -1389,8 +1806,13 @@ async function handle(action) {
   if (a === "route" || a === "swap") {
     const origin = $("#origin"),
       destination = $("#destination");
-    if (a === "swap")
+    if (a === "swap") {
       [origin.value, destination.value] = [destination.value, origin.value];
+      [origin.dataset.place, destination.dataset.place] = [
+        destination.dataset.place || "",
+        origin.dataset.place || "",
+      ];
+    }
     const routes = [
       ["Le plus court", shortest],
       ["Le plus rapide", fastest],
@@ -1400,8 +1822,8 @@ async function handle(action) {
       .map(([label, find]) => {
         const path = find(
           records("distances"),
-          origin.value,
-          destination.value,
+          origin.dataset.place || origin.value,
+          destination.dataset.place || destination.value,
         );
         return `<p class="ref-route"><b>${label}</b>${
           path
@@ -1414,6 +1836,7 @@ async function handle(action) {
     return;
   }
   if (a === "catalog" || a === "quotes" || Object.hasOwn(tables, a)) {
+    report = returnTo = null;
     section = a;
     return render();
   }
@@ -1425,9 +1848,12 @@ async function handle(action) {
     if (dirty && !confirm("Abandonner les modifications ?")) return;
     const row = db.versions.find((x) => x.code === i);
     openVersion(row);
+    copyFrom = { code, v };
     code = v = undefined;
+    doneOn = undefined;
     delete q.reference;
     q.status = "Brouillon";
+    q.ready = q.valid = "Non";
     q.sent = "Non";
     delete q.sentAt;
     q.locked = "Non";
@@ -1483,7 +1909,20 @@ async function handle(action) {
       return;
     }
     if (a === "delete") {
-      if (confirm("Supprimer cette fiche ?")) {
+      const file = db.catalog.find(
+        (p) => p.category === "pictures" && p.id === b,
+      );
+      if (file?.uses.length)
+        return notify("Détachez d’abord les liens · " + file.uses.join(", "));
+      if (
+        confirm(
+          file
+            ? "Supprimer " +
+                file.name +
+                " sans lien actif ? Les versions enregistrées conserveront leur copie."
+            : "Supprimer cette fiche ?",
+        )
+      ) {
         await api({ op: "delete", table: section, id: b });
         db = await api();
         render();
@@ -1492,6 +1931,12 @@ async function handle(action) {
     }
     if (section === "contracts" && !db.suppliers.length)
       return notify("Créez d’abord un fournisseur.");
+    if (
+      section === "catalog" &&
+      category === "tags" &&
+      !records("families").length
+    )
+      return notify("Créez d’abord une famille de catégories.");
     const year = new Date().getFullYear() + 1;
     const obj = structuredClone(db[section].find((x) => x.id === b)) || {
       ...{
@@ -1501,8 +1946,26 @@ async function handle(action) {
       }[section],
     };
     if (a === "extend") {
-      Object.assign(obj, renew(obj, { mode: "extend", years: 1 }));
+      try {
+        Object.assign(
+          obj,
+          renew(obj, { mode: "extend", years: 1, leap: "ask" }),
+        );
+      } catch (e) {
+        if (!e.message.includes("29 février")) throw e;
+        if (
+          !confirm(
+            "Reporter le 29 février au 28 février ? Pour choisir le 1er mars, utilisez Réviser les tarifs.",
+          )
+        )
+          return;
+        Object.assign(
+          obj,
+          renew(obj, { mode: "extend", years: 1, leap: "feb" }),
+        );
+      }
       delete obj.id;
+      obj.sourceId = b;
       delete obj.rev;
       b = undefined;
     }
@@ -1521,6 +1984,23 @@ async function handle(action) {
       section === "catalog" ? { category, ...obj } : obj,
       section === "catalog" ? catalogFields() : fields()[section],
       async (data) => {
+        if (
+          section === "catalog" &&
+          category === "places" &&
+          b &&
+          obj.name !== data.name
+        ) {
+          const { related, free } = placeLinks(db, obj);
+          if (
+            !confirm(
+              "Mettre à jour · " +
+                (related.join(", ") || "aucun lien") +
+                "\nTextes libres inchangés · " +
+                (free.join(", ") || "aucun"),
+            )
+          )
+            throw Error("Renommage annulé.");
+        }
         await api({ op: "put", table: section, id: b, data });
         db = await api();
         render();
@@ -1534,6 +2014,8 @@ async function handle(action) {
       ...q,
       locked: "Non",
       status: "Brouillon",
+      ready: "Non",
+      valid: "Non",
       sent: "Non",
       sentAt: "",
     });
@@ -1572,7 +2054,7 @@ async function handle(action) {
   if (a === "save") {
     if (!q.stops.some((s) => s.items.length))
       return notify("Ajoutez au moins une prestation.");
-    const key = await api({ op: "save", code, v, data: q });
+    const key = await api({ op: "save", code, v, copyFrom, data: q });
     db = await api();
     openVersion(db.versions.find((x) => x.code === key));
     return notify("Version " + v + " enregistrée");
@@ -1589,11 +2071,12 @@ async function handle(action) {
     const prev = s
       ? next.stops[i - 1]?.name || q.arrival
       : next.stops.at(-1)?.name;
+    const previousPlace = s ? next.stops[i - 1] : next.stops.at(-1);
     const formStop = form(
       s ? "Modifier l’étape" : "Ajouter une étape",
       s || stop(),
       {
-        location: preset("Localité", "places"),
+        location: placeChoice("Localité"),
         name: "Destination",
         nights: int("Nuits", 0, 365),
         km: int("Trajet entrant (km)", 0, 100000),
@@ -1630,27 +2113,21 @@ async function handle(action) {
     formStop.namedItem("name").onchange = () => {
       const path = shortest(
         records("distances"),
-        prev,
-        formStop.namedItem("name").value,
+        previousPlace?.location && previousPlace.location !== "none"
+          ? previousPlace.location
+          : prev,
+        formStop.location.value !== "none"
+          ? formStop.location.value
+          : formStop.namedItem("name").value,
+        true,
       );
       if (path) {
         formStop.km.value = path.km;
         if (path.minutes) formStop.drive.value = driveTime(path.minutes);
         // A direct leg also gives its road; a multi-leg path may mix several.
-        const [from, to] = path.path.map((x) => x.trim().toLowerCase());
-        const edge =
-          path.path.length === 2 &&
-          records("distances").find(
-            (d) =>
-              d.road &&
-              d.road !== roads[0] &&
-              ((d.origin?.trim().toLowerCase() === from &&
-                d.destination?.trim().toLowerCase() === to) ||
-                (d.reverse === "Oui" &&
-                  d.origin?.trim().toLowerCase() === to &&
-                  d.destination?.trim().toLowerCase() === from)),
-          );
-        if (edge) formStop.road.value = edge.road;
+        const edge = path.segments.length === 1 && path.segments[0];
+        if (edge?.road && edge.road !== roads[0])
+          formStop.road.value = edge.road;
         $("form output").textContent =
           path.path.join(" → ") + " · " + path.km + " km";
       } else
@@ -1686,6 +2163,9 @@ async function handle(action) {
       l ? "Modifier la prestation" : "Ajouter une prestation",
       l || { count: 1 },
       {
+        filterCountry: select("Pays", ["Toutes"]),
+        filterPlace: select("Localité", ["Toutes"]),
+        filterGroup: select("Chaîne", ["Toutes"]),
         filterRegion: select("Région", [
           "Toutes",
           ...new Set(db.suppliers.map((x) => x.region).filter(Boolean)),
@@ -1704,6 +2184,50 @@ async function handle(action) {
         count: int("Multiplicateur", 1),
         plan: select("Pension", ["Par défaut", ...boards]),
         offset: int("Décalage dans l’étape (jours)"),
+        costState: select("Statut du coût", costStates),
+        freeReason: "Motif interne",
+        protect: yes("P · Protection"),
+        protectionSource: select("Origine de la protection", [
+          "À confirmer",
+          "Déjà protégé",
+          "Montant confirmé",
+        ]),
+        protectionProof: "Référence du justificatif",
+        protectionAmount: num("Protection confirmée · devise du contrat"),
+        beneficiary: select("Bénéficiaire", [
+          "Voyageurs",
+          "Chauffeur",
+          "Mixte",
+        ]),
+        driverCount: int("Nombre de chauffeurs", 1),
+        vehicleId: select("Véhicule concerné", [
+          ["auto", "Automatique si unique"],
+          ...q.stops.flatMap((stop, n) =>
+            stop.items
+              .filter((y) => isVehicle(y.rate))
+              .map((y) => [
+                y.lineId,
+                "Étape " +
+                  (n + 1) +
+                  " · " +
+                  stop.name +
+                  " · " +
+                  y.rate.name +
+                  " · " +
+                  y.lineId.slice(0, 6),
+              ]),
+          ),
+        ]),
+        returnMode: select("Retour à vide par véhicule", [
+          "Aucun",
+          "Contrat",
+          "Forfait",
+        ]),
+        returnOrigin: "Origine",
+        returnDestination: "Destination",
+        returnDays: int("Jours à vide", 0, 365),
+        returnKm: num("Km à vide"),
+        returnFixed: num("Forfait de substitution"),
         text: area("Précision client"),
         drivers: int("Chauffeurs logés"),
         addFuel: yes("Ajouter le carburant"),
@@ -1743,6 +2267,9 @@ async function handle(action) {
         ...serviceFields({ select, int, num, line: l }),
       },
       (x, preview) => {
+        delete x.filterCountry;
+        delete x.filterPlace;
+        delete x.filterGroup;
         delete x.filterRegion;
         delete x.filterKind;
         x.rate = rates.find((r) => r.id === x.id);
@@ -1797,6 +2324,7 @@ async function handle(action) {
           db.suppliers,
           records("distances"),
         );
+        draft.rates = { ...ratesAt(db.catalog, q.fxDate), ...q.rates };
         if (preview) return draft;
         change(draft);
       },
@@ -1804,6 +2332,19 @@ async function handle(action) {
         (l ? btn("remove:" + i + ":" + j, "Retirer", "trash-2", "danger") : ""),
       l ? "Appliquer" : "Ajouter la prestation",
     );
+    if (
+      l?.vehicleId &&
+      l.vehicleId !== "auto" &&
+      ![...f.vehicleId.options].some((o) => o.value === l.vehicleId)
+    )
+      f.vehicleId.add(
+        new Option(
+          "Véhicule supprimé · à réaffecter",
+          l.vehicleId,
+          false,
+          true,
+        ),
+      );
     const loadRate = serviceDrafts(
       f,
       q.stops.slice(i),
@@ -1840,6 +2381,11 @@ async function handle(action) {
       }
       f.filterKind.closest("details").open = false;
       loadRate(r, setupService);
+      f.returnMode.closest("details").hidden =
+        !isVehicle(r) && f.returnMode.value === "Aucun";
+      f.beneficiary.closest("details").hidden =
+        r.unit !== "Personne" && f.beneficiary.value === "Voyageurs";
+
       $("#note").textContent = [
         r.detail,
         "Base " +
@@ -1879,20 +2425,33 @@ async function handle(action) {
         .filter(Boolean)
         .join(" · ");
     };
-    f.filterKind.onchange = f.filterRegion.onchange = () => {
-      for (const [index, rate] of rates.entries()) {
-        const opt = selector.options[index + 1],
-          supplier = db.suppliers.find((x) => x.id === rate.supplier);
-        opt.hidden = opt.disabled =
-          (f.filterRegion.value !== "Toutes" &&
-            supplier?.region !== f.filterRegion.value) ||
-          (f.filterKind.value !== "Toutes" && rate.kind !== f.filterKind.value);
-      }
-      if (!selector.value || selector.selectedOptions[0].disabled)
-        selector.value = "";
-      selector.onchange();
-      f.filterKind.closest("details").open = true;
+    const geo = {
+      country: f.filterCountry,
+      region: f.filterRegion,
+      placeKey: f.filterPlace,
+      group: f.filterGroup,
     };
+    const places = db.suppliers.map(locationOf);
+    cascade(places, geo, "Toutes");
+    for (const input of [f.filterKind, ...Object.values(geo)])
+      input.onchange = () => {
+        cascade(places, geo, "Toutes");
+        for (const [index, rate] of rates.entries()) {
+          const opt = selector.options[index + 1],
+            supplier = places.find((x) => x.id === rate.supplier);
+          opt.hidden = opt.disabled =
+            Object.keys(geography).some(
+              (k) =>
+                geo[k].value !== "Toutes" && supplier?.[k] !== geo[k].value,
+            ) ||
+            (f.filterKind.value !== "Toutes" &&
+              rate.kind !== f.filterKind.value);
+        }
+        if (!selector.value || selector.selectedOptions[0].disabled)
+          selector.value = "";
+        selector.onchange();
+        f.filterKind.closest("details").open = true;
+      };
     selector.onchange();
   }
 }
@@ -1908,6 +2467,7 @@ function markup(el) {
   if (history() || !el.value || !el.validity.valid) return;
   const next = { ...q, markup: el.valueAsNumber };
   try {
+    assignIds(next);
     calculate(next);
   } catch (e) {
     return notify(e.message);
@@ -2016,6 +2576,10 @@ document.oninput = (e) => {
 document.onchange = (e) => {
   let el = e.target;
   if (el.closest?.(".catalog-filters")) return searchCatalog();
+  if (el.id === "sheetScenario") {
+    sheetIndex = +el.value;
+    return render();
+  }
   if (el.id === "markup") el.value = q.markup;
   if (el.dataset.k) el.value = q.stops[el.dataset.i][el.dataset.k];
 };
@@ -2024,6 +2588,7 @@ const tourApp = {
   hasQuote: () => !!q,
   where: () => ({ section, tab }),
   go(next, pane) {
+    report = returnTo = null;
     section = next;
     if (pane != null) tab = pane;
     render();

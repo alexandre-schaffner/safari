@@ -7,7 +7,29 @@ const db =
     ? await connect()
     : await connect(env.DATABASE_URL, ".local");
 await init(db, agency, agency === "demo");
+if (
+  env.SAFARI_EPHEMERAL === "1" &&
+  env.SAFARI_REFERENCE === "1" &&
+  agency === "demo"
+) {
+  const { saveReference } = await import("./reference.js");
+  await db.tx(async (t) => {
+    const call = (x) => run(t, agency, x);
+    await saveReference(call, (await call()).clients[0].id);
+  });
+}
 const files = {
+  "/pictures.js": "pictures.js",
+  "/places.js": "places.js",
+  "/currencies.js": "currencies.js",
+  "/cost-sheet.js": "cost-sheet.js",
+  "/costing.js": "costing.js",
+  "/criteria.js": "criteria.js",
+  "/departures.js": "departures.js",
+  "/reports.js": "reports.js",
+  "/review.js": "review.js",
+  "/review.css": "review.css",
+
   "/neutral-forms.css": "neutral-forms.css",
   "/theme.css": "theme.css",
   "/quote-document.css": "quote-document.css",

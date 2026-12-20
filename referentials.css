@@ -870,3 +870,21 @@
 .ref-list:not(:has(.ref-line:not([hidden], .catalog-filtered))) .ref-columns {
   display: none;
 }
+.picture-list .ref-cell,
+.picture-list .ref-name small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.picture-list .ref-row {
+  height: auto;
+}
+@media print {
+  .picture-list .ref-rail,
+  .picture-list .ref-delete,
+  .picture-list .ref-head button {
+    display: none;
+  }
+  .picture-list {
+    display: block;
+  }
+}

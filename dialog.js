@@ -2,7 +2,16 @@
 function signature(form) {
   return JSON.stringify(
     [...form.elements].flatMap((el) => {
-      if (el.name && !["filterKind", "filterRegion"].includes(el.name))
+      if (
+        el.name &&
+        ![
+          "filterKind",
+          "filterCountry",
+          "filterRegion",
+          "filterPlace",
+          "filterGroup",
+        ].includes(el.name)
+      )
         return [
           [
             el.name,
@@ -243,9 +252,21 @@ export function prepareFlow(form) {
   const filters = group(
     form,
     "Filtrer les contrats",
-    ["filterKind", "filterRegion"],
+    [
+      "filterKind",
+      "filterCountry",
+      "filterRegion",
+      "filterPlace",
+      "filterGroup",
+    ],
     () =>
-      [f.filterKind.value, f.filterRegion.value]
+      [
+        f.filterKind.value,
+        f.filterCountry.value,
+        f.filterRegion.value,
+        f.filterPlace.value,
+        f.filterGroup.value,
+      ]
         .filter((x) => x !== "Toutes")
         .join(" · "),
   );
@@ -293,6 +314,38 @@ export function prepareFlow(form) {
     ]
       .filter(Boolean)
       .join(" · "),
+  );
+  group(
+    form,
+    "Statut et protection",
+    [
+      "costState",
+      "freeReason",
+      "protect",
+      "protectionSource",
+      "protectionProof",
+      "protectionAmount",
+    ],
+    () => f.costState.value + (f.protect.value === "Oui" ? " · P" : ""),
+  );
+  group(
+    form,
+    "Retour à vide",
+    [
+      "returnMode",
+      "returnOrigin",
+      "returnDestination",
+      "returnDays",
+      "returnKm",
+      "returnFixed",
+    ],
+    () => f.returnMode.value,
+  );
+  group(
+    form,
+    "Affectation chauffeur",
+    ["beneficiary", "driverCount", "vehicleId"],
+    () => f.beneficiary.value,
   );
   group(form, "Précision client", ["text"], () =>
     f.text.value.trim() ? "Renseignée" : "",
@@ -350,7 +403,7 @@ export function serviceDrafts(f, stops, people, selling) {
   const saved = new Map();
   const rows = f.namedItem("id").form.querySelector("#rowsdaily");
   const independent =
-    "count offset drivers vehicleDays vehicles span pickup dropoff dropTime time addFuel duration plan roomChoice emptyDistance includeDriver paxBilled direction customMarkup lineMarkup manual manualCost".split(
+    "freeReason count offset drivers vehicleDays vehicles span pickup dropoff dropTime time addFuel duration plan roomChoice emptyDistance includeDriver paxBilled direction customMarkup lineMarkup manual manualCost".split(
       " ",
     );
   let current;

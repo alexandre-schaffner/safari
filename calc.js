@@ -1,3 +1,5 @@
+import { cents, driverAllocation, splitCosts, statuses } from "./costing.js";
+export { cents } from "./costing.js";
 import { groupedRate, releaseDays, serviceTime } from "./contract-extra.js";
 export const date = (start, i) =>
   new Date(Date.parse(start) + 86400000 * i).toISOString().slice(0, 10);
@@ -13,7 +15,7 @@ export function number(x, min = 0, max = 1e10, integer = false) {
   );
   return x;
 }
-const cents = (x) => Math.round(x * 100) / 100;
+
 export function calculate(q) {
   check(
     !q.until || q.until >= q.start,
@@ -61,10 +63,26 @@ export function calculate(q) {
     const start = date(q.start, days);
     const stopNights = number(s.nights, 0, 365, true);
     days += stopNights;
+    check(s.km != null, "Distance absente · renseignez les km ou zéro.");
     number(s.km);
     number(s.extra);
     for (const l of s.items) {
       let r = l.rate;
+      const state = l.costState || statuses[0];
+      check(statuses.includes(state), "Statut tarifaire inconnu.");
+      const inactive = state !== statuses[0];
+      const driverCount =
+        !inactive && ["Chauffeur", "Mixte"].includes(l.beneficiary)
+          ? number(l.driverCount, 1, 999, true)
+          : 0;
+      if (driverCount)
+        check(
+          r.unit === "Personne" &&
+            !["Hébergement", "Guide", "Transport"].includes(r.kind) &&
+            l.manual !== "Oui",
+          "La ventilation chauffeur exige un service par personne au tarif contractuel.",
+        );
+
       const offset = number(l.offset ?? 0, 0, 365, true);
       const serviceDate = date(start, offset);
       const repeat = ["Personne / nuit", "Chambre", "Jour"].includes(r.unit)
@@ -83,6 +101,16 @@ export function calculate(q) {
           : null;
       check(!l.roomChoice || room, "Configuration de chambre inconnue.");
       const capacity = room?.capacity ?? r.capacity;
+      if (
+        !inactive &&
+        l.returnMode &&
+        l.returnMode !== "Aucun" &&
+        (!["Kilomètre", "Véhicule / jour"].includes(r.unit) ||
+          l.manual === "Oui")
+      )
+        warnings.push(
+          r.name + " · retour à vide à réaffecter · total provisoire",
+        );
       const vehicle = ["Kilomètre", "Véhicule / jour"].includes(r.unit);
       if (vehicle || r.unit === "Chambre") number(r.capacity, 1, 999, true);
       const vehicleCount = vehicle
@@ -104,9 +132,35 @@ export function calculate(q) {
         : ["Personne / nuit", "Chambre", "Jour"].includes(r.unit)
           ? Math.max(nights, 1)
           : 1;
-      const extraKm = vehicle ? vehicleExtras(l, billableDays) : 0;
-      const pax =
-        r.kind === "Parc" && r.unit === "Personne" && l.paxBilled
+      const extraKm = vehicle && !inactive ? vehicleExtras(l, billableDays) : 0;
+      if (inactive) {
+        const alerts =
+          state === "À obtenir" ? ["Prix manquant · total provisoire"] : [];
+        for (const a of alerts) warnings.push(r.name + " · " + a);
+        lines.push({
+          i,
+          lineId: l.lineId,
+          costState: state,
+          start: serviceDate,
+          end: date(serviceDate, billableDays - 1),
+          alerts,
+          notes: [state, l.freeReason].filter(Boolean),
+          raw: 0,
+          guideRaw: 0,
+          guideExtra: 0,
+          qty: 0,
+          total: 0,
+          name: r.name,
+          unit: r.unit,
+          price: 0,
+          currency: r.currency,
+          kind: r.kind,
+        });
+        continue;
+      }
+      const pax = driverCount
+        ? (l.beneficiary === "Mixte" ? people : 0) + driverCount
+        : r.kind === "Parc" && r.unit === "Personne" && l.paxBilled
           ? number(l.paxBilled, 1, people, true)
           : people;
       const units =
@@ -130,7 +184,7 @@ export function calculate(q) {
       const qty = units * number(l.count, 1, 999, true);
       const {
         price,
-        raw,
+        raw: unprotected,
         guideRaw,
         notes,
         alerts,
@@ -205,8 +259,36 @@ export function calculate(q) {
             .join(" · "),
         );
       }
+      const protection =
+        l.protect === "Oui" &&
+        q.protection &&
+        l.protectionSource === "Montant confirmé" &&
+        l.protectionProof?.trim()
+          ? number(l.protectionAmount)
+          : 0;
+      if (l.protect === "Oui") {
+        if (
+          q.protection &&
+          l.protectionSource !== "Déjà protégé" &&
+          (!protection || !l.protectionProof?.trim())
+        )
+          alerts.push("Protection à confirmer · total provisoire");
+        notes.push(
+          "P · " +
+            (l.protectionSource || "Sans règle") +
+            " · " +
+            protection +
+            " " +
+            r.currency +
+            " · " +
+            (l.protectionProof || ""),
+        );
+      }
+      const raw = unprotected + protection;
+      if (!raw && qty && !l.freeReason?.trim())
+        alerts.push("Tarif nul à qualifier · total provisoire");
       for (const alert of alerts) warnings.push(r.name + " · " + alert);
-      const fx = divisor(r.currency, q.fx, q.usdFx);
+      const fx = divisor(r.currency, q.fx, q.usdFx, q.rates);
       let sale;
       if (selling && !(r.kind === "Guide" && q.guide === "Sans guide")) {
         const sold = resolveRate(
@@ -300,7 +382,25 @@ export function calculate(q) {
       guide += guideExtra;
       lines.push({
         i,
+        lineId: l.lineId,
+        costState: state,
+        driverCount,
+        vehicleId: l.vehicleId === "auto" ? "" : l.vehicleId,
+        driverAmount: driverCount ? cents((baseTotal * driverCount) / pax) : 0,
+        protection,
+        unprotected,
+        fx,
+        markup: specific ? l.lineMarkup : q.markup,
         start: serviceDate,
+        end: date(serviceDate, billableDays - 1),
+        alerts: [...alerts],
+        vehicles: vehicleCount * l.count,
+        vehicleKm:
+          vehicleCount *
+          l.count *
+          (extraKm +
+            (l.emptyDistance || 0) +
+            route.reduce((a, s) => a + s.km + s.extra, 0)),
         notes,
         raw,
         guideRaw,
@@ -315,10 +415,11 @@ export function calculate(q) {
       });
     }
   });
+  driverAllocation(lines, warnings);
   const fees = cents(
-    feeTotal(q, people, days, q.fx, q.usdFx) +
+    feeTotal(q, people, days, q.fx, q.usdFx, q.rates) +
       (q.feeLines || []).reduce(
-        (a, x) => a + feeTotal(x, people, days, q.fx, q.usdFx),
+        (a, x) => a + feeTotal(x, people, days, q.fx, q.usdFx, q.rates),
         0,
       ),
   );
@@ -336,6 +437,8 @@ export function calculate(q) {
     people,
     days,
     lines,
+    sections: splitCosts(lines, q.guide === "Avec guide"),
+    provisional: warnings.some((w) => w.includes("provisoire")),
     warnings,
     ...(selling
       ? { saleBase: cents(saleBase), saleGuided: cents(saleGuided) }
@@ -345,16 +448,35 @@ export function calculate(q) {
   };
 }
 
-export const shortest = (edges, from, to) => bestPath(edges, from, to, "km");
-export const fastest = (edges, from, to) =>
-  bestPath(edges, from, to, "minutes");
-function bestPath(edges, from, to, measure) {
+export const shortest = (edges, from, to, details = false) =>
+  bestPath(edges, from, to, "km", details);
+export const fastest = (edges, from, to, details = false) =>
+  bestPath(edges, from, to, "minutes", details);
+function bestPath(edges, from, to, measure, details) {
   const key = (s) => s?.trim().toLowerCase();
   if (!key(from) || !key(to)) return;
+  // A homonymous town must never connect two independent routes.
+  const places = new Map();
+  for (const edge of edges)
+    for (const k of ["origin", "destination"]) {
+      const id = edge[k + "Id"],
+        name = key(edge[k]);
+      if (id && id !== "none" && name) {
+        if (!places.has(name)) places.set(name, new Set());
+        places.get(name).add(id);
+      }
+    }
+  function endpoint(name, id) {
+    if (id && id !== "none") return id;
+    const ids = places.get(key(name));
+    return ids?.size === 1 ? [...ids][0] : name;
+  }
+  from = endpoint(from);
+  to = endpoint(to);
   const graph = new Map();
-  function add(a, b, km, minutes) {
+  function add(a, b, km, minutes, label, source) {
     if (!graph.has(key(a))) graph.set(key(a), []);
-    graph.get(key(a)).push({ at: b, km, minutes });
+    graph.get(key(a)).push({ at: b, km, minutes, label, source });
   }
   for (const edge of edges) {
     const { origin, destination, km, minutes, reverse } = edge;
@@ -366,11 +488,23 @@ function bestPath(edges, from, to, measure) {
       continue;
     number(km);
     if (minutes) number(minutes);
-    add(origin, destination, km, minutes);
-    if (reverse === "Oui") add(destination, origin, km, minutes);
+    const a = endpoint(origin, edge.originId),
+      b = endpoint(destination, edge.destinationId);
+    add(a, b, km, minutes, destination, edge);
+    if (reverse === "Oui") add(b, a, km, minutes, origin, edge);
   }
   const compare = (a, b) => a[measure] - b[measure] || a.km - b.km;
-  const queue = [{ at: from, km: 0, minutes: 0 }];
+  const queue = [
+    {
+      at: from,
+      km: 0,
+      minutes: 0,
+      label:
+        edges.find((x) => x.originId === from)?.origin ||
+        edges.find((x) => x.destinationId === from)?.destination ||
+        from,
+    },
+  ];
   const best = new Map([[key(from), queue[0]]]);
   while (queue.length) {
     queue.sort(compare);
@@ -378,11 +512,16 @@ function bestPath(edges, from, to, measure) {
       u = key(current.at);
     if (best.get(u) !== current) continue;
     if (u === key(to)) {
-      const path = [];
-      for (let node = current; node; node = node.parent) path.push(node.at);
+      const path = [],
+        segments = [];
+      for (let node = current; node; node = node.parent) {
+        path.push(node.label || node.at);
+        if (node.source) segments.push(node.source);
+      }
       return {
         at: current.at,
         path: path.reverse(),
+        ...(details ? { segments: segments.reverse() } : {}),
         km: current.km,
         minutes: current.minutes,
       };
@@ -391,6 +530,8 @@ function bestPath(edges, from, to, measure) {
       const v = key(edge.at);
       const candidate = {
         at: edge.at,
+        label: edge.label,
+        source: edge.source,
         parent: current,
         km: current.km + edge.km,
         minutes:
@@ -608,7 +749,12 @@ export function lodging(
   };
 }
 
-function divisor(currency, fx, usdFx) {
+export function divisor(currency, fx, usdFx, rates) {
+  if (currency && !["EUR", "USD", "MGA"].includes(currency)) {
+    const rate = rates?.[currency]?.cost;
+    check(rate > 0, "Cours de coût absent · " + currency);
+    return number(rate, 0.00000001);
+  }
   if (currency === "USD") {
     check(usdFx > 0, "Renseignez le cours de coût en dollars par euro.");
     return number(usdFx, 0.000001);
@@ -620,7 +766,7 @@ function divisor(currency, fx, usdFx) {
   return currency === "MGA" ? number(fx, 0.0001) : 1;
 }
 
-function applicablePeriod(rate, plan, day) {
+export function applicablePeriod(rate, plan, day) {
   const available = (rate.periods || []).filter(
     (p) => p.from <= day && p.to >= day,
   );
@@ -696,7 +842,49 @@ function resolveRate(
     result.raw += value;
     result.notes.push("Chauffeur · " + cents(value));
   }
-  if (l.emptyDistance && r.emptyKm > 0) {
+  if (l.returnMode && l.returnMode !== "Aucun") {
+    check(!l.emptyDistance, "Choisissez un seul mode de retour à vide.");
+    const fixed = l.returnMode === "Forfait";
+    const valid =
+      l.returnOrigin?.trim() &&
+      l.returnDestination?.trim() &&
+      l.returnDays > 0 &&
+      l.returnKm != null &&
+      (fixed ? l.returnFixed > 0 : r.returnDay || r.returnDriver || r.emptyKm);
+    if (!valid)
+      result.alerts.push("Retour à vide incomplet · total provisoire");
+    else {
+      const days = number(l.returnDays, 1, 365, true),
+        km = number(l.returnKm);
+      const subtotal = fixed
+        ? number(l.returnFixed)
+        : days * (number(r.returnDay || 0) + number(r.returnDriver || 0)) +
+          km * number(r.emptyKm || 0);
+      result.raw += subtotal * multiplier;
+      result.notes.push(
+        "Retour à vide · " +
+          l.returnOrigin +
+          " → " +
+          l.returnDestination +
+          " · " +
+          days +
+          " j · " +
+          km +
+          " km · " +
+          (fixed
+            ? "forfait"
+            : r.name +
+              " · jour " +
+              (r.returnDay || 0) +
+              " + chauffeur " +
+              (r.returnDriver || 0) +
+              " · km " +
+              (r.emptyKm || 0)) +
+          " · " +
+          cents(subtotal * multiplier),
+      );
+    }
+  } else if (l.emptyDistance && r.emptyKm > 0) {
     const value =
       number(r.emptyKm) * number(l.emptyDistance, 0, 100000, true) * multiplier;
     result.raw += value;
@@ -734,7 +922,13 @@ function resolveBase(
       "Renseignez la consommation et le prix du litre.",
     );
   check(!selling || !manual, "Coût manuel sans prix de vente · " + r.name);
-  if (!r.periods?.length && !minimum && !fuel && !selling)
+  const mixed = vehicleCount && r.mixed === "Oui" && !manual;
+  if (mixed)
+    check(
+      r.unit === "Véhicule / jour" && r.kmRate != null,
+      "Renseignez le tarif kilométrique mixte.",
+    );
+  if (!mixed && !r.periods?.length && !minimum && !fuel && !selling)
     return unitRate(q, l, nights, people, qty, serviceDate, billableDays);
   const plan = l.plan || r.board;
   const hotel = r.unit === "Personne / nuit" && r.kind === "Hébergement";
@@ -785,6 +979,34 @@ function resolveBase(
     for (const a of result.alerts) alerts.add(a);
     for (const note of result.notes)
       notes.add(note.replace(/^J1 · /, "J" + (index + 1) + " · "));
+    if (mixed && !selling) {
+      const km = mileage[index],
+        count = vehicleCount * l.count;
+      const distance = km * number(r.kmRate) * count;
+      result.beforeExtras += distance;
+      result.raw += distance;
+      const driver =
+        r.driverMode === "Chauffeur en supplément" && l.includeDriver === "Oui"
+          ? r.driverDaily
+          : 0;
+      notes.add(
+        "J" +
+          (index + 1) +
+          " · " +
+          count +
+          " véhicule(s) × (" +
+          cents(result.beforeExtras / count - km * r.kmRate) +
+          " + " +
+          km +
+          " km × " +
+          r.kmRate +
+          " + minimum complément " +
+          cents(Math.max(0, minimum - result.beforeExtras / count)) +
+          " + chauffeur " +
+          driver +
+          ")",
+      );
+    }
     const floor = Math.max(
       0,
       minimum * vehicleCount * l.count - result.beforeExtras,
@@ -961,14 +1183,14 @@ function unitRate(
   };
 }
 
-export const feeTotal = (f, people, days, fx, usdFx) =>
+export const feeTotal = (f, people, days, fx, usdFx, rates) =>
   (number(f.fees) *
     (f.feeMode === "Personne / jour"
       ? people * (days + 1)
       : f.feeMode === "Personne"
         ? people
         : 1)) /
-  divisor(f.currency, fx, usdFx);
+  divisor(f.currency, fx, usdFx, rates);
 
 function vehicleExtras(l, days) {
   let km = 0;

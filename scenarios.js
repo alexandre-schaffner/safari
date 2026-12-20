@@ -9,6 +9,7 @@ function offer(q) {
     check(q.leaders > 0, "Précisez le nombre d’accompagnateurs à loger.");
     const variant = { ...q, leaders: 0 };
     const other = applyFinance(variant, calculate(variant));
+    result.provisional ||= other.provisional;
     result.withoutLeader = { base: other.base, guided: other.guided };
     for (const message of other.warnings)
       if (!result.warnings.includes(message))
@@ -58,6 +59,7 @@ export function priceQuote(q) {
     if (departure && q.seasonMode === "Prorata")
       candidate.markup = prorata(candidate).markup;
     const other = offer(candidate);
+    r.provisional ||= other.provisional;
     for (const warning of other.warnings)
       r.warnings.push(start + " · " + other.people + " voyageurs · " + warning);
     const { adults, single, double, triple, quad } = party;

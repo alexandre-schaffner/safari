@@ -30,6 +30,36 @@ export const fold = (s) =>
 
 // Each list: icon, creation label, empty-list label, what it feeds.
 const lists = {
+  pictures: [
+    "database",
+    "Nouvelle photo",
+    "Aucune photo",
+    "Retirez un lien depuis la fiche concernée. Seuls les fichiers sans lien peuvent être supprimés.",
+  ],
+  currencies: [
+    "database",
+    "Nouvelle devise",
+    "Aucune devise",
+    "Unités pour 1 EUR. Pour MGA et USD, utiliser Cours de change.",
+  ],
+  sumcost: [
+    "database",
+    "Nouvelle fiche",
+    "Aucune fiche",
+    "Capacités par agence, sans incidence sur les prix.",
+  ],
+  families: [
+    "layers",
+    "Nouvelle famille",
+    "Aucune famille",
+    "Classement des fournisseurs ou des contrats.",
+  ],
+  tags: [
+    "layers",
+    "Nouvelle catégorie",
+    "Aucune catégorie",
+    "Les catégories désactivées conservent leurs liens.",
+  ],
   fees: [
     "receipt",
     "Nouveau barème",
@@ -128,11 +158,12 @@ const lists = {
   ],
 };
 const groups = [
-  ["Tarifs", ["fees", "seasons", "exchange"]],
+  ["Tarifs", ["fees", "seasons", "exchange", "currencies", "sumcost"]],
   ["Géographie", ["countries", "regions", "places", "borders"]],
   ["Trajets", ["distances", "legs", "vehicles"]],
+  ["Classement", ["families", "tags"]],
   ["Commercial", ["markets", "clientGroups", "teams", "chains"]],
-  ["Documents", ["content", "agency"]],
+  ["Documents", ["pictures", "content", "agency"]],
 ];
 
 const seasonTone = { low: 1, shoulder: 2, mid: 3, high: 4, peak: 5 };
@@ -203,6 +234,32 @@ function columns(category, x, ctx) {
       : 0;
   return (
     {
+      pictures: [
+        ["Fichier", muted(x.fileName)],
+        [
+          "Service ID · Service · Fournisseur · Région ID et nom · Pays ID et nom",
+          (x.uses || []).map((v) => esc(v)).join("<br>"),
+        ],
+        ["État", muted(x.health)],
+      ],
+      currencies: [
+        ["Code", muted(x.iso)],
+        ["Décimales", x.digits ?? "—"],
+        ["État", x.inactive === "Oui" ? "Inactive" : "Active"],
+        ["Cours", String(x.history?.length || 0)],
+      ],
+      sumcost: [
+        ["ID", muted(x.id)],
+        ["Display", muted(x.display)],
+        ["Capacity", muted(x.capacity)],
+      ],
+      families: [
+        ["Portée", x.scope === "contracts" ? "Contrats" : "Fournisseurs"],
+      ],
+      tags: [
+        ["Famille", muted(ctx.catalog?.find((f) => f.id === x.family)?.name)],
+        ["État", x.inactive === "Oui" ? "Inactive" : "Active"],
+      ],
       fees: [
         [
           "Montant",
@@ -320,6 +377,7 @@ function columns(category, x, ctx) {
   );
 }
 const widths = {
+  sumcost: "1fr 2fr 1fr .6fr",
   fees: "minmax(0,2fr) minmax(0,1fr) minmax(0,1fr)",
   seasons: "minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.7fr) minmax(0,.6fr)",
   exchange: "minmax(0,1.5fr) minmax(0,1fr) repeat(3,minmax(0,.8fr))",
@@ -332,6 +390,23 @@ const widths = {
 // The line under the name: what identifies the record beyond its name.
 function subline(category, x, current) {
   const parts = {
+    pictures: [clip(x.id)],
+    currencies: [
+      clip(x.id),
+      ...(x.history || []).map((r) =>
+        clip(
+          [
+            r.when,
+            "Coût",
+            r.cost,
+            "Présentation",
+            r.presentation,
+            "Voucher",
+            r.voucher,
+          ].join(" · "),
+        ),
+      ),
+    ],
     fees: [
       x.defaultFee === "Oui" && '<span class="ref-badge">Par défaut</span>',
     ],
@@ -431,7 +506,7 @@ export function referentialsPage({ catalog, category, names, season, back }) {
       return `<div class="line ref-line" data-id="${esc(x.id)}"><button type="button" class="ref-row" data-a="edit:${esc(x.id)}" aria-label="Modifier ${esc(x.name)}"><span class="ref-name"><b>${esc(x.name)}</b>${sub ? `<small>${sub}</small>` : ""}</span>${columns(
         category,
         x,
-        { season },
+        { season, catalog },
       )
         .map(
           ([h, v, n]) =>
@@ -447,8 +522,8 @@ export function referentialsPage({ catalog, category, names, season, back }) {
     category === "distances"
       ? `<section class="lookup ref-lookup" aria-label="Calcul d’itinéraire"><div class="ref-lookup-title">${icon("waypoints")}<span><b>Calcul d’itinéraire</b><small>Le plus court et le plus rapide à partir des tronçons ci-dessous.</small></span></div><div class="ref-lookup-fields"><label class="ref-field">${icon("circle-dot")}<input id="origin" placeholder="Origine" aria-label="Origine" autocomplete="off"></label><button type="button" class="ghost ref-swap" data-a="swap" title="Inverser le trajet" aria-label="Inverser le trajet">${icon("arrow-left-right")}</button><label class="ref-field">${icon("map-pin")}<input id="destination" placeholder="Destination" aria-label="Destination" autocomplete="off"></label><button type="button" data-a="route">${icon("route")}Comparer</button></div><output id="routeResult"></output></section>`
       : "";
-  return `<div class="page bar ref-top"><h1>Référentiels <small>${total}</small></h1><label class="search ref-search">${icon("search")}<input type="search" id="refSearch" placeholder="Rechercher dans tous les référentiels" aria-label="Rechercher dans tous les référentiels" value="${esc(state.query)}" autocomplete="off"><kbd aria-hidden="true">/</kbd></label><div class="tools ref-tools">${back ? `<button type="button" class="ghost" data-a="back" title="Reprendre le devis" aria-label="Reprendre le devis">${icon("arrow-left")}Reprendre le devis</button>` : ""}</div></div>
-<div class="ref-layout" style="--ref-cols:${widths[category] || `minmax(0,1.6fr) repeat(${cols.length},minmax(0,1fr))`}">
+  return `<div class="page bar ref-top"><h1>Référentiels <small>${total}</small></h1><label class="search ref-search">${icon("search")}<input type="search" id="refSearch" placeholder="Rechercher dans tous les référentiels" aria-label="Rechercher dans tous les référentiels" value="${esc(state.query)}" autocomplete="off"><kbd aria-hidden="true">/</kbd></label><div class="tools ref-tools">${["currencies", "pictures"].includes(category) ? '<button type="button" data-a="printList">Imprimer</button>' : ""}${back ? `<button type="button" class="ghost" data-a="back" title="Reprendre le devis" aria-label="Reprendre le devis">${icon("arrow-left")}Reprendre le devis</button>` : ""}</div></div>
+<div class="ref-layout ${category === "pictures" ? "picture-list" : ""}" style="--ref-cols:${widths[category] || `minmax(0,1.6fr) repeat(${cols.length},minmax(0,1fr))`}">
 <div class="ref-rail" role="navigation" aria-label="Rubriques des référentiels">${rail}</div>
 <section class="ref-panel" aria-labelledby="refTitle">
 <div class="ref-head"><span class="ref-tile">${icon(ic)}</span><div class="ref-title"><h2 id="refTitle">${esc(names[category])} <small id="refShown">${rows.length}</small></h2>${about ? `<p>${esc(about)}</p>` : ""}</div><button type="button" class="primary" data-a="new" title="${esc(addLabel)}" aria-label="${esc(addLabel)}">${icon("plus")}${esc(addLabel)}</button></div>
@@ -456,7 +531,7 @@ ${lookup}${category === "seasons" && rows.length ? seasonCalendar(rows, season) 
 ${
   rows.length
     ? `<article class="directory ref-list">${head}${lines}<div class="ref-miss" id="refMiss" hidden></div></article>`
-    : `<div class="ref-blank"><span class="ref-tile">${icon(ic)}</span><h3>${esc(none)}</h3><p>Ajoutez la première fiche : elle sera proposée dans les contrats et les devis.</p><button type="button" class="primary" data-a="new" aria-label="${esc(addLabel)}">${icon("plus")}${esc(addLabel)}</button><div class="ref-miss" id="refMiss" hidden></div></div>`
+    : `<div class="ref-blank"><span class="ref-tile">${icon(ic)}</span><h3>${esc(none)}</h3><p>Ajoutez une première fiche.</p><button type="button" class="primary" data-a="new" aria-label="${esc(addLabel)}">${icon("plus")}${esc(addLabel)}</button><div class="ref-miss" id="refMiss" hidden></div></div>`
 }
 </section></div>`;
 }

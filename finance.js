@@ -1,4 +1,4 @@
-import { check, number, date } from "./calc.js";
+import { check, number, date, cents as cent } from "./calc.js";
 
 const seasonNames = {
   low: "Basse",
@@ -13,7 +13,7 @@ const taxOptions = [
   "Vente remisée hors frais",
   "Aucune",
 ];
-const cent = (n) => Math.round(n * 100) / 100;
+
 const usdFields = ["usdFx", "usdVoucher", "usdPresentation"];
 
 export function financeFields({ num, select, collection }, scope) {
@@ -76,7 +76,9 @@ export function validateFinanceRecord(data) {
   const currencies = new Set();
   for (const x of data.balances || []) {
     check(
-      ["MGA", "USD"].includes(x.currency) && !currencies.has(x.currency),
+      /^[A-Z]{3}$/.test(x.currency) &&
+        x.currency !== "EUR" &&
+        !currencies.has(x.currency),
       "Une seule ligne de solde initial par devise.",
     );
     number(x.amount, -1e9);

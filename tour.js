@@ -38,7 +38,7 @@ const steps = [
     view: ["", 0],
     target: ".tabs",
     title: "Trois vues du même devis",
-    body: "<b>Itinéraire</b> pour la saisie, <b>Fiche de coût</b> pour le contrôle interne, <b>Présentation client</b> pour le document. <b>Replier</b> réduit toutes les étapes pour comparer leurs sous-totaux.",
+    body: "<b>Itinéraire</b> pour la saisie, <b>Coûts internes</b> pour le contrôle interne, <b>Présentation client</b> pour le document. <b>Replier</b> réduit toutes les étapes pour comparer leurs sous-totaux.",
   },
   {
     view: ["", 0],
@@ -85,7 +85,7 @@ const steps = [
   {
     view: ["", 1],
     target: ".grid > section",
-    title: "Fiche de coût",
+    title: "Coûts internes",
     body: "Le détail interne de chaque ligne : unités, tarifs, devises, conversions, majorations et conditions de paiement. <b>RTF interne</b> et <b>Imprimer</b> l’exportent. Elle contient vos marges : ne l’envoyez pas au client.",
   },
   {

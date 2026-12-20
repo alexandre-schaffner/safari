@@ -1,3 +1,4 @@
+import { displayRate } from "./currencies.js";
 import { serviceOrder, serviceTime } from "./contract-extra.js";
 import { roomSummary } from "./quote-extra.js";
 import { date } from "./calc.js";
@@ -66,25 +67,21 @@ const roads = {
   Mixte: ["route et piste", "tarred road and track"],
 };
 
-export function detailedQuote(q, r, v, context = {}) {
+export function detailedQuote(q, r, v, context = {}, gallery = "") {
   const en = q.language === "Anglais";
   const local = (fr, engl) => (en ? engl : fr);
   const agency = context.agency || {};
   const supplierName = context.supplier || (() => "");
-  const currency = ["MGA", "USD"].includes(q.outputCurrency)
+  const currency = /^[A-Z]{3}$/.test(q.outputCurrency)
     ? q.outputCurrency
     : "EUR";
-  const rate =
-    currency === "USD"
-      ? q.usdPresentation
-      : currency === "MGA"
-        ? q.presentation
-        : 1;
+  const digits = q.rates?.[currency]?.digits ?? (currency === "MGA" ? 0 : 2);
+  const rate = displayRate(q);
   // Figures keep the French format in both languages, as in the agency's
   // historical documents.
   const amount = new Intl.NumberFormat("fr-FR", {
-    minimumFractionDigits: currency === "MGA" ? 0 : 2,
-    maximumFractionDigits: currency === "MGA" ? 0 : 2,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   });
   const money = (x) =>
     rate > 0
@@ -104,6 +101,8 @@ export function detailedQuote(q, r, v, context = {}) {
     : local("Nouveau devis", "New quote");
   const agencyName = agency.name || "";
   const visible = (l) =>
+    l.costState !== "Exclu" &&
+    l.beneficiary !== "Chauffeur" &&
     l.rate.hide !== "Oui" &&
     !(l.rate.kind === "Guide" && q.guide === "Sans guide");
   const publicName = (l) =>
@@ -388,7 +387,7 @@ ${agencyName ? `<p class="dq-prepared">${esc(local("Ce voyage a été préparé 
       local("Prix par personne", "Price per Pax"),
       ' style="break-before:page"',
     ) +
-    `<p class="dq-currency">${esc(local("Prix en ", "Prices in ") + { EUR: local("euros (EUR)", "Euro (EUR)"), USD: local("dollars US (USD)", "US dollars (USD)"), MGA: local("ariary (MGA)", "Ariary (MGA)") }[currency])}</p>` +
+    `<p class="dq-currency">${esc(local("Prix en ", "Prices in ") + ({ EUR: local("euros (EUR)", "Euro (EUR)"), USD: local("dollars US (USD)", "US dollars (USD)"), MGA: local("ariary (MGA)", "Ariary (MGA)") }[currency] || currency))}</p>` +
     `<ul class="dq-party">${party.map(([k, n]) => `<li>${esc(k)} : <b>${n}</b></li>`).join("")}</ul>` +
     (vehicles.length
       ? `<p class="dq-vehicle">${esc(local("Véhicule : ", "Using ") + vehicles.join(", "))}</p>`
@@ -408,5 +407,5 @@ ${agencyName ? `<p class="dq-prepared">${esc(local("Ce voyage a été préparé 
 
   const pageCss = `<style>@page{size:A4;margin:18mm 16mm 18mm;@top-left{content:${cssString(local("Devis ", "Tour Number ") + number)};font:600 9pt DM,system-ui,sans-serif}@top-right{content:${cssString(day(issued))};font:600 9pt DM,system-ui,sans-serif}@bottom-left{content:${cssString(agencyName)};font:600 9pt DM,system-ui,sans-serif}@bottom-right{content:counter(page) "/" counter(pages);font:600 9pt DM,system-ui,sans-serif}}@page:first{@top-left{content:none}@top-right{content:none}@bottom-left{content:none}@bottom-right{content:none}}</style>`;
 
-  return `${pageCss}<article class="paper dq" lang="${en ? "en" : "fr"}">${cover}<div class="dq-body">${header}${glance}${list}${full}${price}${notes}</div></article>`;
+  return `${pageCss}<article class="paper dq" lang="${en ? "en" : "fr"}">${cover}<div class="dq-body">${header}${glance}${list}${full}${gallery}${price}${notes}</div></article>`;
 }

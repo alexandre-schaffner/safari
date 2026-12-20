@@ -3,7 +3,7 @@ import { prepareAccount } from "./catalog-extra.js";
 const pricing = [
   [
     "Prix",
-    "priceMode seasonMode season markup roleRates commission discount taxBasis tax",
+    "priceMode seasonMode season markup protection roleRates commission discount taxBasis tax",
   ],
   ["Frais", "feePreset feeMode fees currency feeLines"],
   [
@@ -12,14 +12,14 @@ const pricing = [
   ],
   [
     "Change",
-    "exchangePreset fxDate fx voucher presentation usdFx usdVoucher usdPresentation",
+    "exchangePreset updateRates fxDate fx voucher presentation usdFx usdVoucher usdPresentation",
   ],
 ];
 const groups = {
   title: [
     [
       "Voyage",
-      "title client start expectedEnd until displayClient arrival departure seller travelType series departures site source sent sentAt validUntil inquiry status locked",
+      "title client start expectedEnd until displayClient arrival departure seller hof ready valid travelType series departures site source sent sentAt displayDates validUntil inquiry status locked",
     ],
     ["Voyageurs", "adults children minors single double triple quad patterns"],
     ...pricing,
@@ -57,7 +57,7 @@ const groups = {
     ],
     [
       "Transport",
-      "vehiclePreset vehicle pickup driverMode driverDaily emptyKm fullDay halfDay overland emptyDay dailyMinimum fuelPer100 fuelPrice",
+      "vehiclePreset vehicle pickup driverMode driverDaily mixed kmRate returnDay returnDriver emptyKm fullDay halfDay overland emptyDay dailyMinimum fuelPer100 fuelPrice",
     ],
     [
       "Conditions",
@@ -65,7 +65,7 @@ const groups = {
     ],
     [
       "Publication",
-      "note publicRule included excluded hide voucherAuto contentPreset description terms",
+      "note publicRule included excluded hide voucherAuto contentPreset description gallery terms",
     ],
   ],
   booking: [
@@ -613,7 +613,7 @@ export function enhanceForm(form) {
     advanced(
       fields,
       "Suivi commercial",
-      "seller travelType series site source sent sentAt validUntil inquiry status locked",
+      "seller hof ready valid travelType series site source sent sentAt displayDates validUntil inquiry status locked",
     );
     advanced(
       fields,

@@ -1,3 +1,11 @@
+import {
+  advanced,
+  geography,
+  locationOf,
+  cascade,
+  overlaps,
+} from "./criteria.js";
+import { commercial, statuses } from "./departures.js";
 // Keep the list state local to this tab while moving between a record and its list.
 const saved = new Map();
 const fold = (value) =>
@@ -13,7 +21,19 @@ const fields = {
   quotes: {
     client: "Client",
     seller: "Vendeur",
-    series: "Série",
+    hof: "HOF",
+    team: "Équipe",
+    title: "Nom",
+    reference: "Référence",
+    ops: "En OPS",
+    ready: "Prêt",
+    valid: "Valide",
+    doneFrom: "Création du",
+    doneTo: "Au",
+    expiryFrom: "Validité du",
+    expiryTo: "Au",
+    series: "Série commerciale",
+    linkedSeries: "Série opérationnelle",
     site: "Bureau",
     country: "Pays",
     source: "Source",
@@ -41,7 +61,10 @@ const fields = {
     place: "Localité",
   },
   contracts: {
-    group: "Groupe / chaîne",
+    ...geography,
+    internal: "Nom interne",
+    name: "Nom public",
+    exclude: "Exclure la validité",
     supplier: "Fournisseur",
     kind: "Catégorie",
     status: "État",
@@ -52,6 +75,10 @@ const fields = {
 };
 const localDate = (value) => new Date(value).toLocaleDateString("sv-SE");
 const ranges = {
+  doneFrom: (r, x) => r.done >= x,
+  doneTo: (r, x) => r.done <= x,
+  expiryFrom: (r, x) => r.validUntil >= x,
+  expiryTo: (r, x) => !!r.validUntil && r.validUntil <= x,
   dateFrom: (row, value) => row.date >= value,
   dateTo: (row, value) => row.date <= value,
   startFrom: (row, value) => (row.until || row.start) >= value,
@@ -59,10 +86,10 @@ const ranges = {
   validFrom: (row, value) => row.to >= value,
   validTo: (row, value) => row.from <= value,
 };
-function entries(section, db) {
+export function entries(section, db) {
   if (section === "quotes") {
     const map = new Map();
-    for (const { code, created, data } of db.versions) {
+    for (const { code, created, done, data } of db.versions) {
       if (!map.has(code))
         map.set(code, {
           ...data,
@@ -70,7 +97,22 @@ function entries(section, db) {
           country: data.customer.country,
           sent: data.sent || (data.status === "Envoyé" ? "Oui" : "Non"),
           locked: data.locked || "Non",
-          status: data.status || "Brouillon",
+          status: commercial(data),
+          linkedSeries: db.links
+            .filter((l) => l.code === code && l.series)
+            .map((l) => l.series),
+          done: localDate(done || created),
+          team: data.team || data.customer.team,
+          reference: data.reference || "C" + code,
+          ops: db.links.some((l) => l.code === code && l.dossier)
+            ? "Oui"
+            : "Non",
+          ready:
+            data.ready ||
+            (["Prêt", "Validé", "Envoyé"].includes(data.status)
+              ? "Oui"
+              : "Non"),
+          valid: data.valid || (data.status === "Validé" ? "Oui" : "Non"),
           date: localDate(created),
         });
     }
@@ -81,7 +123,12 @@ function entries(section, db) {
     return db.contracts.map((row) => {
       const supplier = suppliers.get(row.supplier);
       return {
+        country: supplier?.country,
+        region: supplier?.region,
+        place: supplier?.place,
+        placeKey: locationOf(supplier).placeKey,
         ...row,
+        owner: supplier,
         supplier: supplier?.name,
         group: supplier?.group,
         status: row.closed === "Oui" ? "Fermé" : "Ouvert",
@@ -117,6 +164,7 @@ export function enhanceList(section, db) {
           element.dataset.keywords,
           ...Array.from(element.querySelectorAll("span"), (e) => e.textContent),
           ...Object.keys(fields[section]).map((k) => row[k]),
+          row.place,
           row.email,
           row.phone,
           row.ref,
@@ -126,6 +174,11 @@ export function enhanceList(section, db) {
     },
   );
   const previous = saved.get(section) || {};
+  let tags = previous.tags || [];
+  const textKeys = ["internal", "name", "title", "reference"];
+  const checks = ["exclude", "ready", "valid"];
+  const multi = (k) => section === "quotes" && k === "status";
+
   // UI SDK's popover owns placement, focus and dismissal: it opens under the
   // button, over the list, and Esc or a press outside closes it.
   const panel = node("ui-popover", null, "filter-menu");
@@ -152,7 +205,11 @@ export function enhanceList(section, db) {
   const inputs = new Map();
   for (const [key, name] of Object.entries(fields[section])) {
     const label = node("label", name);
-    const input = node(ranges[key] ? "input" : "select");
+    const input = node(
+      ranges[key] || textKeys.includes(key) || checks.includes(key)
+        ? "input"
+        : "select",
+    );
     if (ranges[key]) {
       input.type = "date";
       input.value = previous[key] || "";
@@ -162,10 +219,22 @@ export function enhanceList(section, db) {
           ? fields[section][key.replace(/To$/, "From")].replace(/ du$/, " au")
           : name,
       );
+    } else if (textKeys.includes(key)) {
+      input.value = previous[key] || "";
+    } else if (checks.includes(key)) {
+      input.type = "checkbox";
+      input.checked = !!previous[key];
+    } else if (multi(key)) {
+      input.multiple = true;
+      input.size = 6;
+      for (const x of statuses)
+        input.add(new Option(x, x, false, previous[key]?.includes(x)));
     } else {
-      const values = [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort(
-        (a, b) => a.localeCompare(b, "fr"),
-      );
+      const values = ["sent", "ops"].includes(key)
+        ? ["Oui", "Non"]
+        : [...new Set(rows.flatMap((r) => r[key]).filter(Boolean))].sort(
+            (a, b) => a.localeCompare(b, "fr"),
+          );
       if (!values.length) continue;
       input.add(new Option("Tous", ""));
       for (const value of values) input.add(new Option(value, value));
@@ -180,7 +249,11 @@ export function enhanceList(section, db) {
   status.setAttribute("role", "status");
   const reset = button("Réinitialiser", () => {
     search.value = "";
-    for (const el of inputs.values()) el.value = "";
+    for (const el of inputs.values()) {
+      el.value = "";
+      el.checked = false;
+    }
+    more?.reset();
     for (const box of controls.querySelectorAll('input[type="search"]'))
       box.value = "";
     apply();
@@ -193,17 +266,44 @@ export function enhanceList(section, db) {
   search.value = previous.query || "";
   function remember() {
     const state = { query: search.value };
-    for (const [key, el] of inputs) state[key] = el.value;
+    state.tags = tags;
+    for (const [key, el] of inputs) state[key] = value(key, el);
     saved.set(section, state);
   }
+  const more = ["suppliers", "contracts"].includes(section)
+    ? advanced(
+        search.closest(".tools"),
+        db,
+        section === "contracts" ? ["suppliers", "contracts"] : ["suppliers"],
+        tags,
+        (next) => {
+          tags = next;
+          apply();
+        },
+      )
+    : null;
+  const value = (k, el) =>
+    multi(k)
+      ? Array.from(el.selectedOptions, (o) => o.value)
+      : checks.includes(k)
+        ? el.checked
+          ? "Oui"
+          : ""
+        : el.value;
   function apply() {
-    const active = [...inputs].filter(([, el]) => el.value);
+    if (section === "contracts") cascade(rows, Object.fromEntries(inputs));
+    const active = [...inputs]
+      .map(([k, el]) => [k, value(k, el)])
+      .filter(([, x]) => x.length);
+
     const words = terms(search.value);
-    const badRange = ["date", "start", "valid"].some((key) => {
-      const min = inputs.get(key + "From")?.value,
-        max = inputs.get(key + "To")?.value;
-      return min && max && min > max;
-    });
+    const badRange = ["date", "start", "valid", "done", "expiry"].some(
+      (key) => {
+        const min = inputs.get(key + "From")?.value,
+          max = inputs.get(key + "To")?.value;
+        return min && max && min > max;
+      },
+    );
     let count = 0;
     for (const { row, text, element } of items) {
       const departureMatch =
@@ -220,17 +320,33 @@ export function enhanceList(section, db) {
         !badRange &&
         departureMatch &&
         matches(text, words) &&
-        active.every(([key, el]) =>
-          key === "startFrom" || key === "startTo"
+        (!more || more.matches(row.owner || row, row)) &&
+        (section !== "contracts" ||
+          overlaps(
+            row,
+            inputs.get("validFrom").value,
+            inputs.get("validTo").value,
+            inputs.get("exclude").checked,
+          )) &&
+        active.every(([key, val]) =>
+          ["validFrom", "validTo", "exclude"].includes(key)
             ? true
-            : ranges[key]
-              ? ranges[key](row, el.value)
-              : row[key] === el.value,
+            : key === "linkedSeries"
+              ? row.linkedSeries.includes(val)
+              : multi(key)
+                ? val.includes(row.status)
+                : textKeys.includes(key)
+                  ? matches(fold(row[key]), terms(val))
+                  : key === "startFrom" || key === "startTo"
+                    ? true
+                    : ranges[key]
+                      ? ranges[key](row, val)
+                      : row[key] === val,
         );
       element.hidden = !visible;
       if (visible) count++;
     }
-    const filtered = active.length || words.length;
+    const filtered = active.length || words.length || tags.length;
     badge.textContent = active.length || "";
     toggle.classList.toggle("on", active.length > 0);
     const total = document.querySelector(".page h1 small");
@@ -271,6 +387,7 @@ export function enhanceSelectors(form) {
     const label = select.closest("label");
     if (
       !label ||
+      select.multiple ||
       select.options.length < 10 ||
       select.name === "kind" ||
       select.dataset.searchable
