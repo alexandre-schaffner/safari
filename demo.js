@@ -1,0 +1,56 @@
+export const client = {
+  name: "Terres d’Aventure",
+  ref: "TDA",
+  market: "France",
+  type: "Agence B2B",
+  low: 15,
+  mid: 20,
+  high: 25,
+  peak: 30,
+  shoulder: 18,
+};
+export const sample = [
+  ["Hôtel Colbert", "Hébergement", "Chambre", 2, 96, "Double · Petit déjeuner"],
+  ["Mada Routes", "Transport", "Kilomètre", 4, 4200, "4×4 avec chauffeur"],
+  [
+    "Vakona Forest Lodge",
+    "Hébergement",
+    "Chambre",
+    2,
+    128,
+    "Double · Demi-pension",
+  ],
+  ["Réserve de Mantadia", "Parc", "Personne", 1, 84000, "Entrée du parc"],
+  [
+    "Palmarium Lodge",
+    "Hébergement",
+    "Chambre",
+    2,
+    145,
+    "Double · Pension complète",
+  ],
+  ["Pirogue de l’Est", "Excursion", "Personne", 1, 42, "Balade sur le canal"],
+  ["Guides de l’Est", "Guide", "Jour", 1, 50, "Accompagnement francophone"],
+];
+export const blank = {
+  title: "Nouveau voyage",
+  start: "2027-05-12",
+  adults: 4,
+  children: 0,
+  fx: 4200,
+  voucher: 4850,
+  presentation: 4900,
+  fxDate: "2026-12-17",
+  fees: 60,
+  season: "mid",
+  markup: 20,
+  guide: "Sans guide",
+  stops: [],
+};
+export const stop = (name = "", nights = 1, km = 0, ids = []) => ({
+  name,
+  nights,
+  km,
+  extra: 0,
+  items: ids.map((id) => ({ id, count: 1 })),
+});

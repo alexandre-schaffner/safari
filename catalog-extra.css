@@ -1,0 +1,112 @@
+.report-panel {
+  margin: 8px 0 16px;
+}
+.report-panel summary,
+.leg-breakdown summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--blue);
+}
+.report-panel[open] ~ .directory,
+.directory .catalog-filtered {
+  display: none !important;
+}
+.directory:not(:has(.line:not([hidden], .catalog-filtered))) > .empty {
+  display: block;
+}
+.report-bar,
+.supplier-lookup,
+.catalog-filters,
+.leg-breakdown {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+.report-bar select,
+.supplier-lookup select,
+.catalog-filters select,
+.leg-breakdown details {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.report-body {
+  overflow: auto;
+  background: white;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid var(--edge);
+}
+.report-body td,
+.report-body th {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 110px;
+}
+.catalog-photo img:not([hidden]) {
+  display: block;
+  max-width: 100%;
+  max-height: 160px;
+  border-radius: 8px;
+  margin: 12px 0;
+}
+.catalog-photo label {
+  margin-top: 10px;
+}
+.catalog-photo small {
+  display: block;
+}
+@media print {
+  .report-panel[open] {
+    display: block !important;
+  }
+  .report-panel[open] > summary,
+  .report-bar,
+  .supplier-lookup,
+  .catalog-filters {
+    display: none !important;
+  }
+  .report-body {
+    overflow: visible;
+    padding: 0;
+    border: none;
+  }
+  .report-body table {
+    width: 100%;
+    table-layout: fixed;
+  }
+  .report-body th,
+  .report-body td {
+    min-width: 0;
+    font-size: 9pt;
+    padding: 3pt;
+  }
+}
+.directory.show-service-content .line:not([hidden], .catalog-filtered) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.show-service-content .record small {
+  display: none;
+}
+.info-preview {
+  grid-column: 1/-1;
+  padding: 6px 16px 18px;
+  white-space: pre-line;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.info-preview img {
+  display: block;
+  max-height: 200px;
+  max-width: 100%;
+  margin-top: 12px;
+  border-radius: 8px;
+}
+@media print {
+  .directory.show-service-content .record,
+  .directory.show-service-content .line button {
+    display: none !important;
+  }
+}

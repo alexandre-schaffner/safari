@@ -1,0 +1,53 @@
+dialog form footer .quote-preview {
+  margin-right: auto;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+dialog form footer .quote-preview small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+dialog form footer.discard {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+dialog form footer.discard strong {
+  margin-right: auto;
+  font-size: 14px;
+  line-height: 1.35;
+}
+dialog form footer.discard button.danger {
+  margin: 0;
+  color: white;
+  background: #ac3928;
+  border-color: #ac3928;
+}
+dialog form footer.discard button.keep-draft {
+  background: white;
+  color: var(--ink);
+}
+dialog form[aria-busy="true"] {
+  opacity: 0.78;
+  cursor: progress;
+}
+@media (max-width: 640px) {
+  dialog form footer:has(.quote-preview) {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  dialog form footer .quote-preview,
+  dialog form footer.discard strong {
+    flex-basis: 100%;
+  }
+  dialog form footer .quote-preview small {
+    display: inline;
+    margin-left: 10px;
+  }
+  dialog form footer.discard button {
+    padding-inline: 10px;
+    flex: auto;
+  }
+}

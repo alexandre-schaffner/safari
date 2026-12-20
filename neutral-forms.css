@@ -1,0 +1,400 @@
+/* The dialog owns its focus, selection and error colours. Layout lives in forms.css. */
+dialog:has(.editor-form) {
+  --ink: #19191d;
+  --muted: #62626d;
+  --edge: #e5e5ea;
+  --blue: #5454ce;
+  --pale: #eeeefe;
+  --quiet: #f8f8fa;
+  color: var(--ink);
+  accent-color: var(--blue);
+  border-radius: 14px;
+  box-shadow: 0 20px 70px rgb(15 15 24 / 17%), 0 4px 14px rgb(15 15 24 / 7%);
+}
+dialog:has(.editor-form)::backdrop { background: rgb(16 16 24 / 34%); }
+dialog .editor-form ::selection { background: #dedeff; color: var(--ink); }
+dialog .editor-form h2 {
+  font: inherit;
+  font-size: 19px;
+  font-weight: 620;
+  line-height: 1.3;
+  letter-spacing: -.025em;
+  overflow-wrap: anywhere;
+}
+dialog .editor-form > .bar button:hover { color: var(--ink); background: var(--quiet); }
+dialog .editor-form :is(.fields, .form-tabs, [role="listbox"]) {
+  scrollbar-color: #c8c8d0 transparent;
+}
+dialog .editor-form .form-tabs {
+  background: #fafafb;
+  gap: 2px;
+}
+dialog .editor-form .form-tabs button {
+  min-height: 36px;
+  padding-inline: 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #565660;
+  background: transparent;
+  font-weight: 500;
+}
+dialog .editor-form .form-tabs button:hover:enabled { color: var(--ink); background: #f0f0f3; }
+dialog .editor-form .form-tabs button[aria-selected="true"] {
+  background: var(--pale);
+  color: #4141b2;
+  font-weight: 600;
+}
+dialog .editor-form label { color: #37373f; font-weight: 520; }
+dialog .editor-form :is(input,textarea,select):not([type="checkbox"]) {
+  min-width: 0;
+  border-color: #d1d1d8;
+  border-radius: 7px;
+  line-height: 1.4;
+  padding-block: 8px;
+  box-shadow: 0 1px 2px rgb(20 20 34 / 4%);
+}
+dialog .editor-form input[type="number"] { text-align: end; }
+dialog .editor-form :is(input,textarea)::placeholder { color: #70707c; opacity: 1; }
+dialog .editor-form :is(input,textarea,select):not([type="checkbox"]):hover { border-color: #94949f; }
+dialog .editor-form :is(input,textarea,select):not([type="checkbox"]):focus {
+  outline: 3px solid #e6e6ff;
+  border-color: var(--blue);
+}
+dialog .editor-form :is(input,textarea,select):not([type="checkbox"]):is(:disabled,[readonly]) {
+  background: #f5f5f7;
+  border-color: var(--edge);
+  opacity: 1;
+  box-shadow: none;
+}
+dialog .editor-form :is(input,textarea,select):not([type="checkbox"]):is([aria-invalid="true"],:user-invalid) {
+  border-color: #bf353f;
+  outline-color: #ffe4e7;
+}
+dialog .editor-form :is(.required-mark,.field-error) { color: #ab2532; }
+dialog .editor-form > output:not(:empty) {
+  background: #fff5f5;
+  color: #952532;
+  border-color: #f4d7da;
+}
+dialog .editor-form [role="listbox"] {
+  background: white;
+  box-shadow: 0 6px 18px rgb(15 15 24 / 10%);
+}
+dialog .editor-form [role="option"]:hover { background: var(--quiet); color: var(--ink); }
+dialog .editor-form [role="option"][aria-selected="true"] { background: var(--pale); color: #4141b2; }
+dialog .editor-form details > summary {
+  list-style: none;
+  padding: 13px 2px 6px;
+  font-size: 13px;
+  font-weight: 570;
+  line-height: 1.5;
+}
+dialog .editor-form summary::-webkit-details-marker { display: none; }
+dialog .editor-form summary::before {
+  content: "";
+  display: inline-block;
+  vertical-align: 2px;
+  width: 6px;
+  height: 6px;
+  margin-right: 11px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+dialog .editor-form details[open] > summary::before { transform: translateY(-2px) rotate(45deg); }
+dialog .editor-form details > button { border-color: var(--edge); color: #4141b2; }
+dialog .editor-form details > button:hover { background: var(--pale); }
+dialog .editor-form .subrow, dialog .editor-form.service-form #note {
+  background: var(--quiet);
+  color: #464651;
+}
+dialog .editor-form .subrow label { overflow-wrap: anywhere; }
+dialog .editor-form > footer {
+  border-bottom: 0;
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+dialog .editor-form > footer .primary { background: var(--ink); color: white; }
+dialog .editor-form > footer .primary:hover:enabled { background: #35353e; }
+dialog .editor-form > footer .quote-preview {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -.02em;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+dialog .editor-form .quote-preview strong { font: inherit; margin: 0; font-weight: 640; letter-spacing: inherit; }
+dialog .editor-form .quote-preview small,
+dialog .editor-form .quote-preview .before {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+dialog .editor-form .quote-preview small { color: var(--blue); }
+dialog .editor-form .quote-preview .before { color: var(--muted); }
+@media (min-width: 760px) {
+  dialog .editor-form :is(input,select):not([type="checkbox"]) { min-height: 38px; }
+  dialog .editor-form > .bar, dialog .editor-form > footer { padding-block: 14px; }
+}
+@media (max-width: 759px) {
+  dialog .editor-form .form-tabs button { min-height: 42px; }
+  dialog .editor-form .form-tabs { scroll-padding-inline: 10px; }
+  dialog .editor-form details > summary { min-height: 44px; }
+}
+@media (max-width: 540px) {
+  dialog:has(.editor-form) { border-radius: 14px 14px 0 0; }
+  dialog .editor-form > footer:not(.discard) button { flex: auto; }
+}
+
+dialog .editor-form select { text-overflow: ellipsis; }
+
+/* Cotation — keep the decision, its impact and the next action in one view. */
+@media screen {
+  dialog:has(.quote-flow) {
+    --quiet: #f5f5f7;
+    --muted: #60606b;
+    --ink: #1a191e;
+    --blue: #514bbf;
+    width: min(610px, 96%);
+    border: 0;
+    border-radius: 20px;
+  }
+  dialog:has(.quote-flow.tabbed) { width: min(790px, 96%); }
+  dialog .quote-flow > .bar {
+    padding: 18px 22px 10px;
+    border-bottom: 0;
+  }
+  dialog .quote-flow h2 { font-size: 21px; font-weight: 580; letter-spacing: -.032em; }
+  dialog .quote-flow > .bar button {
+    background: var(--quiet);
+    border-radius: 50%;
+  }
+  dialog .quote-flow > .bar button:hover:enabled { background: #e9e9ee; }
+  dialog .quote-flow > .fields { padding: 12px 22px 20px; }
+  dialog .quote-flow > .fields,
+  dialog .quote-flow .form-panel:not([hidden]),
+  dialog .quote-flow .advanced-fields { gap: 14px; }
+  dialog .quote-flow .form-tabs {
+    background: white;
+    gap: 4px;
+    border: 0;
+  }
+  dialog .quote-flow .form-tabs button {
+    border-radius: 22px;
+    padding: 8px 13px;
+    font-size: 13px;
+    letter-spacing: -.01em;
+    min-height: 36px;
+  }
+  dialog .quote-flow .form-tabs button[aria-selected="true"],
+  dialog .quote-flow .form-tabs button[aria-selected="true"]:hover:enabled {
+    background: var(--ink);
+    color: white;
+    font-weight: 550;
+  }
+  dialog .quote-flow label {
+    gap: 5px;
+    font-size: 13px;
+    font-weight: 510;
+    color: #52515c;
+    overflow-wrap: anywhere;
+  }
+  dialog .quote-flow :is(input,textarea,select):not([type="checkbox"]) {
+    border: 1px solid transparent;
+    border-radius: 10px;
+    min-width: 0;
+    padding-inline: 12px;
+    box-shadow: none;
+    background-color: var(--quiet);
+    font-weight: 500;
+    transition: background-color .14s, border-color .14s;
+  }
+  dialog .quote-flow :is(input,textarea,select):not([type="checkbox"]):where(:hover:enabled:not(:focus)) {
+    border-color: #d3d2da;
+  }
+  dialog .quote-flow :is(input,textarea,select):not([type="checkbox"]):focus {
+    background-color: white;
+    outline: 2px solid #e6e5fa;
+    border-color: var(--blue);
+  }
+  dialog .quote-flow :is(input,textarea,select):not([type="checkbox"]):is([aria-invalid="true"],:user-invalid) {
+    border-color: #bf353f;
+    background-color: #fff7f7;
+  }
+  dialog .quote-flow :is(.principal,.picker:has(> .principal)) {
+    grid-column: 1/-1;
+  }
+  dialog .quote-flow label.principal {
+    color: var(--ink);
+    font-weight: 570;
+    gap: 7px;
+  }
+  dialog .quote-flow .principal :is(input,select):not([type="checkbox"]) {
+    min-height: 54px;
+    font-size: 17px;
+    font-weight: 570;
+    letter-spacing: -.02em;
+    padding-inline: 15px;
+    border-radius: 13px;
+  }
+  dialog .quote-flow .principal input[type="number"] {
+    font-size: 25px;
+    letter-spacing: -.035em;
+    font-weight: 530;
+  }
+  dialog .quote-flow.service-form #note {
+    padding: 0 2px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted);
+    background: transparent;
+    overflow-wrap: anywhere;
+  }
+  dialog .quote-flow .subrow { border-radius: 12px; padding: 12px; }
+  dialog .quote-flow .subrow :is(select,input,textarea):not([type="checkbox"]):where(:enabled:not([aria-invalid="true"],:user-invalid,[readonly])) {
+    background-color: white;
+  }
+  dialog .quote-flow details > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 3px 4px 0;
+    font-weight: 520;
+  }
+  dialog .quote-flow details > summary::before {
+    order: 2;
+    flex: none;
+    margin: 0 2px 3px 0;
+    color: var(--muted);
+    transform: rotate(45deg);
+  }
+  dialog .quote-flow details[open] > summary::before { transform: translateY(3px) rotate(225deg); }
+  dialog .quote-flow details > summary::after { content: ""; flex: 1; }
+  dialog .quote-flow summary > span { order: 1; float: none; }
+  dialog .quote-flow .active-count {
+    color: var(--blue);
+    font-size: 12px;
+    font-weight: 580;
+    background: var(--pale);
+    padding: 2px 8px;
+    border-radius: 16px;
+  }
+  dialog .quote-flow > footer {
+    padding: 15px 22px 18px;
+    gap: 8px;
+  }
+  dialog .quote-flow > footer button {
+    font-weight: 550;
+    border-radius: 24px;
+    min-height: 42px;
+    padding-inline: 19px;
+  }
+  dialog .quote-flow > footer:not(.discard) button:not(.primary) {
+    background: transparent;
+    color: var(--muted);
+    border: none;
+  }
+  dialog .quote-flow > footer:not(.discard) button:not(.primary):hover:enabled {
+    background: var(--quiet);
+    color: var(--ink);
+  }
+  dialog .quote-flow > footer .quote-preview {
+    gap: 4px 8px;
+    font-size: 18px;
+    letter-spacing: -.03em;
+    min-width: 0;
+    max-width: 100%;
+  }
+  dialog .quote-flow > footer .quote-preview strong {
+    display: inline;
+    font-weight: 590;
+  }
+  dialog .quote-flow > footer .quote-preview small {
+    font-size: 12px;
+    font-weight: 590;
+    background: var(--pale);
+    padding: 3px 8px;
+    border-radius: 16px;
+  }
+}
+@media screen and (min-width: 760px) {
+  dialog form.editor-form.quote-flow.tabbed {
+    grid-template-columns: 155px minmax(0, 1fr);
+    height: min(575px, 91dvh);
+  }
+  dialog .quote-flow.tabbed > .form-tabs { padding: 12px 2px 18px 12px; border: 0; }
+  dialog .quote-flow.tabbed > .fields { padding-left: 18px; }
+}
+@media screen and (max-width: 759px) {
+  dialog .quote-flow.tabbed { height: min(650px, 93dvh); }
+  dialog .quote-flow > .bar { padding: 13px 15px 6px; }
+  dialog .quote-flow h2 { font-size: 19px; }
+  dialog .quote-flow > .fields { padding: 12px 15px 17px; }
+  dialog .quote-flow .form-tabs { padding: 6px 15px; }
+  dialog .quote-flow .form-tabs button { font-size: 13px; min-height: 40px; }
+  dialog .quote-flow > footer { padding: 12px 15px max(14px, env(safe-area-inset-bottom)); }
+  dialog .quote-flow > footer button { min-height: 44px; padding-inline: 14px; }
+}
+@media screen and (max-width: 540px) {
+  dialog:has(.quote-flow), dialog:has(.quote-flow.tabbed) {
+    width: 100%;
+    border-radius: 20px 20px 0 0;
+  }
+  dialog .quote-flow > footer .quote-preview {
+    font-size: 16px;
+    gap: 4px 6px;
+  }
+  dialog .quote-flow > footer .quote-preview .before { font-size: 12px; }
+  dialog .quote-flow > footer:not(.discard) button.primary { flex: 2 1 auto; }
+  dialog .quote-flow > footer:not(.discard) button:not(.primary) { background: var(--quiet); }
+  dialog .quote-flow > footer:not(.discard) button:not(.primary):hover:enabled { background: #e9e9ee; }
+}
+@media screen and (max-height: 500px) {
+  dialog .quote-flow > .bar, dialog .quote-flow > footer, dialog .quote-flow .form-tabs { padding-block: 4px; }
+}
+dialog .quote-flow .no-match { display:none !important; }
+dialog .quote-flow .route-hint { font-size:12px; color:var(--muted); }
+dialog .quote-flow input::placeholder { color:#656572; opacity:1; }
+dialog .quote-flow.awaiting-contract :is(.quote-preview,#note:empty) {display:none;}
+dialog .quote-flow.awaiting-contract > footer { justify-content:flex-end; }
+dialog .quote-flow.awaiting-contract button.primary:disabled {background:#e8e8ec; color:#5f5f69;}
+dialog .quote-flow label:has(> select[name="season"]) {grid-column:1/-1;}
+@media screen {
+  dialog .contract-flow .form-panel label:has(> input[name="price"]) input {
+    font-size: 21px;
+    font-weight: 560;
+    letter-spacing: -.02em;
+  }
+  dialog .contract-flow .contract-notice, dialog .contract-flow .unit-hint {
+    grid-column:1/-1;
+    color:#7e4016;
+    padding:11px 12px;
+    background:#fff6e9;
+    border-radius:10px;
+    line-height:1.45;
+    font-size:13px;
+  }
+  dialog .contract-flow .contract-notice {
+    display:grid;
+    grid-template-columns:18px 1fr;
+    align-items:center;
+    gap:6px 12px;
+  }
+  dialog .contract-flow .contract-notice .field-error {grid-column:2;}
+  dialog .contract-flow .contract-notice input {width:18px; height:18px; margin:0;}
+  dialog .contract-flow .subrow {align-items:start;}
+  dialog .contract-flow .form-panel label:has(> select[name="supplier"]) { grid-column:1/-1; }
+  dialog .contract-flow .form-panel label:has(> select[name="billCapacity"]:last-child) {grid-column:1/-1;}
+  dialog .contract-flow .form-panel label:has(> :is([name="mealType"],[name="journey"],[name="parkAccess"])) {grid-column:1/-1;}
+}
+
+@media screen and (min-width: 600px) {
+  dialog .contract-flow .form-panel:has([name="supplier"]) label:has(> :is([name="name"],[name="detail"])) {grid-column:auto;}
+  dialog .contract-flow .form-panel:has(> label:not([hidden]) > [name="capacity"]) label:has(> [name="price"]) {grid-column:auto;}
+}

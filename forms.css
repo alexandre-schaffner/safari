@@ -1,0 +1,406 @@
+/* One scrollable workspace between the dialog header and its actions. */
+dialog:has(.editor-form) {
+  width: min(690px, 96%);
+  border-radius: 17px;
+  box-shadow:
+    0 24px 84px #0f282c36,
+    0 6px 20px #132a2914;
+}
+dialog:has(.editor-form)::backdrop {
+  background: rgb(13 33 32 / 0.42);
+}
+dialog:has(.editor-form.tabbed) {
+  width: min(904px, 96%);
+}
+dialog .editor-form :is([hidden], .advanced:not(:has(label:not([hidden])))),
+dialog .editor-form div:has(> label[hidden] + [role="combobox"]) {
+  display: none !important;
+}
+dialog .editor-form > .bar {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--edge);
+}
+dialog .editor-form h2 {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  margin: 0;
+}
+dialog .editor-form > .bar button {
+  color: var(--muted);
+  padding: 8px;
+  min-height: 36px;
+  min-width: 36px;
+}
+dialog .editor-form > footer {
+  background: white;
+  border-top: 1px solid var(--edge);
+  padding: 16px 24px;
+  gap: 10px;
+}
+dialog .editor-form > footer button {
+  min-height: 40px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+dialog .editor-form button:focus-visible,
+dialog .editor-form summary:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+dialog .editor-form :is(input, textarea, select):not([type="checkbox"]) {
+  font-size: 14px;
+  padding: 9px 11px;
+  min-height: 41px;
+  max-width: 100%;
+  border-radius: 8px;
+  background-color: white;
+  border: 1px solid #becdc6;
+  color: var(--ink);
+  caret-color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+dialog .editor-form :is(input, textarea, select):not([type="checkbox"]):hover {
+  border-color: #81968b;
+}
+dialog .editor-form :is(input, textarea, select):not([type="checkbox"]):focus {
+  outline: 3px solid var(--pale);
+  border-color: var(--blue);
+}
+dialog
+  .editor-form
+  :is(input, textarea, select):not([type="checkbox"]):is(
+    :disabled,
+    [readonly]
+  ) {
+  background: #f2f5f2;
+  color: var(--muted);
+}
+dialog
+  .editor-form
+  :is(input, textarea, select):not([type="checkbox"])[aria-invalid="true"] {
+  border-color: #ae3f29;
+}
+.editor-form .required-mark,
+.editor-form .field-error {
+  color: #a03923;
+}
+.editor-form .field-error {
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 0;
+}
+dialog .editor-form :is(input, textarea)::placeholder {
+  color: #687972;
+}
+dialog .editor-form label {
+  font-size: 13px;
+  font-weight: 570;
+  color: #364d46;
+  gap: 6px;
+  line-height: 1.35;
+  align-self: end;
+}
+dialog .editor-form > .fields {
+  padding: 23px 26px 26px;
+  scrollbar-color: #b0c1b8 transparent;
+}
+dialog .editor-form.tabbed > .fields {
+  min-height: 0;
+}
+dialog .editor-form .form-panel:not([hidden]),
+.editor-form .advanced-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 18px 20px;
+}
+.editor-form .advanced-fields {
+  padding-top: 12px;
+}
+.editor-form .form-panel:has([name="supplier"]) label:has([name="name"]),
+.editor-form .form-panel label:has([name="detail"], [name="eligibility"]) {
+  grid-column: 1/-1;
+}
+.editor-form.service-form #note {
+  grid-column: 1/-1;
+  background: #f6f7f2;
+  color: #42534e;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 8px;
+  max-height: 16dvh;
+  overflow: auto;
+  margin: 0;
+  line-height: 1.5;
+}
+dialog .editor-form details {
+  grid-column: 1/-1;
+  min-width: 0;
+  border-color: var(--edge);
+}
+dialog .editor-form summary {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 14px 0 7px;
+  cursor: pointer;
+}
+dialog .editor-form summary::marker {
+  color: var(--muted);
+}
+dialog .editor-form details[open] summary,
+dialog .editor-form summary:hover {
+  color: var(--blue);
+}
+dialog .editor-form details > button {
+  color: var(--blue);
+  border-color: #bdd4ca;
+  min-height: 38px;
+}
+dialog .editor-form .subrow {
+  background: #f5f7f4;
+  padding: 15px;
+  gap: 14px;
+}
+dialog .editor-form .subrow label {
+  font-size: 12px;
+}
+dialog .editor-form [role="listbox"] {
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 4px;
+}
+dialog .editor-form [role="option"][aria-selected="true"] {
+  color: var(--blue);
+}
+dialog .editor-form .form-tabs {
+  gap: 4px;
+  padding: 10px 12px;
+  background: #f6f8f5;
+  scrollbar-color: #bccac1 transparent;
+  min-height: 0;
+}
+dialog .editor-form .form-tabs button {
+  border: 0;
+  text-align: left;
+  justify-content: flex-start;
+  font-weight: 550;
+  padding: 9px 13px;
+  min-height: 39px;
+  border-radius: 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+dialog .editor-form .form-tabs button[aria-selected="true"] {
+  background: #dceee4;
+  color: #10543f;
+  font-weight: 690;
+}
+@media (min-width: 760px) {
+  dialog form.editor-form.tabbed {
+    display: grid;
+    grid-template-columns: 181px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    height: min(675px, 91dvh);
+  }
+  dialog .editor-form.tabbed > * {
+    grid-column: 1/-1;
+  }
+  dialog .editor-form.tabbed > .form-tabs {
+    grid-column: 1;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    border-bottom: 0;
+    border-right: 1px solid var(--edge);
+    padding-block: 17px;
+    overflow: auto;
+  }
+  dialog .editor-form.tabbed > .fields {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  dialog .editor-form.tabbed > output {
+    grid-row: 3;
+  }
+  dialog .editor-form.tabbed > footer {
+    grid-row: 4;
+  }
+}
+@media (max-width: 759px) {
+  dialog .editor-form.tabbed {
+    height: min(740px, 94dvh);
+  }
+  dialog .editor-form.tabbed > .fields {
+    flex: 1;
+  }
+  dialog .editor-form > .bar,
+  dialog .editor-form > footer {
+    padding: 11px 15px;
+  }
+  dialog .editor-form h2 {
+    font-size: 18px;
+  }
+  dialog .editor-form > .fields {
+    padding: 16px;
+  }
+  dialog .editor-form .form-tabs {
+    padding: 6px 10px;
+  }
+  dialog .editor-form .form-tabs button {
+    font-size: 13px;
+    padding: 8px 11px;
+  }
+  dialog .editor-form .subrow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 12px;
+  }
+  dialog .editor-form :is(input, textarea, select):not([type="checkbox"]) {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  dialog .editor-form > footer button {
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+}
+@media (max-width: 540px) {
+  dialog:has(.editor-form) {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 15px 15px 0 0;
+    margin: auto auto 0;
+  }
+  dialog .editor-form .form-panel:not([hidden]),
+  .editor-form .advanced-fields,
+  dialog .editor-form > .fields,
+  dialog .editor-form .subrow {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  dialog .editor-form .form-tabs {
+    scrollbar-width: none;
+  }
+  dialog .editor-form > footer {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-height: 500px) {
+  dialog .editor-form > .bar,
+  dialog .editor-form > footer {
+    padding-block: 5px;
+  }
+  dialog .editor-form .form-tabs {
+    padding-block: 3px;
+  }
+}
+
+/* Let notes and contextual help grow with their content in the scroll area. */
+dialog .editor-form > .fields {
+  grid-auto-rows: max-content;
+}
+dialog .editor-form.service-form #note {
+  overflow: visible;
+  max-height: none;
+  min-height: max-content;
+}
+dialog .editor-form .picker {
+  position: relative;
+  align-self: end;
+}
+dialog .editor-form .picker > label {
+  padding-top: 1px;
+}
+dialog .editor-form .picker > .picker-toggle {
+  position: absolute;
+  top: -3px;
+  right: 0;
+  color: var(--blue);
+  background: transparent;
+  border: none;
+  padding: 3px 4px;
+  font-size: 12px;
+  font-weight: 640;
+  margin: 0;
+  min-height: 0;
+}
+dialog .editor-form .picker > .picker-toggle:hover {
+  text-decoration: underline;
+}
+dialog .editor-form .picker > label:has([name="link"], [name$="Preset"]) {
+  padding-top: 23px;
+}
+dialog
+  .editor-form
+  .picker:has([name="link"], [name$="Preset"])
+  > .picker-toggle {
+  left: 0;
+  right: auto;
+}
+@media (max-width: 540px) {
+  dialog:has(.editor-form.tabbed) {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+.subrow:has(
+    [name$="_childMode"] option:not([value="Autre répartition"]):checked
+  )
+  label:has(
+    [name$="_fullChildren"],
+    [name$="_ownAges"],
+    [name$="_sharedAges"]
+  ) {
+  display: none;
+}
+dialog .batch label.batch-line,
+dialog .batch label.batch-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+dialog .batch label.batch-line {
+  border-top: 1px solid var(--edge);
+}
+dialog .batch label.batch-line:has(:checked) {
+  background: var(--pale);
+}
+dialog .batch label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: var(--blue);
+}
+dialog .batch .batch-line span {
+  flex: 1;
+}
+dialog .batch .batch-line small {
+  display: block;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+dialog .batch .batch-line > small {
+  max-width: 48%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--blue);
+}
+dialog .batch .fields > p {
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 0;
+}
+@media (max-width: 540px) {
+  dialog .batch label.batch-line {
+    flex-wrap: wrap;
+  }
+  dialog .batch .batch-line > small {
+    max-width: 100%;
+    flex-basis: 100%;
+    text-align: left;
+    padding-left: 28px;
+  }
+}
