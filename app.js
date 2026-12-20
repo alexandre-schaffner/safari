@@ -10,6 +10,11 @@ import {
   normalizeAccount,
 } from "./catalog-extra.js";
 import {
+  referentialsPage,
+  applySearch,
+  state as refSearch,
+} from "./referentials.js";
+import {
   contractFields,
   setupContract,
   normalizeContract,
@@ -179,6 +184,14 @@ function render() {
   if (section) {
     enhanceList(section, db);
     enhanceCatalogList(section, category, db);
+    if (section === "catalog") {
+      searchCatalog();
+      // On narrow screens the index scrolls sideways: keep the open list in view.
+      $(".ref-cat.is-on")?.scrollIntoView({
+        block: "nearest",
+        inline: "center",
+      });
+    }
     if (section === "contracts" && db.contracts.length)
       $(".tools").insertAdjacentHTML(
         "beforeend",
@@ -584,7 +597,13 @@ const catalogNames = {
   agency: "Agence",
   ...catalogTypes,
 };
-let category = "fees";
+let category = (() => {
+  try {
+    return localStorage.getItem("safari.referentiel") || "fees";
+  } catch {
+    return "fees";
+  }
+})();
 const records = (k) => (db.catalog || []).filter((x) => x.category === k);
 const preset = (title, k) =>
   select(title, [
@@ -664,49 +683,13 @@ function catalogFields() {
   };
 }
 function catalogList() {
-  const rows = records(category).sort((a, b) =>
-    (b.fxDate || b.from || "").localeCompare(a.fxDate || a.from || ""),
-  );
-  const detail = (x) =>
-    [
-      x.ref,
-      x.country,
-      x.region,
-      x.iata,
-      x.website,
-      x.kind,
-      x.origin && x.origin + " → " + x.destination,
-      x.km != null ? x.km + " km" : "",
-      x.from && day(x.from, true) + " – " + day(x.to, true),
-      x.season && season[x.season],
-      x.fxDate &&
-        day(x.fxDate, true) +
-          " · Coût " +
-          x.fx +
-          " · Voucher " +
-          x.voucher +
-          " · Présentation " +
-          x.presentation +
-          (x.usdFx
-            ? " · USD/€ " +
-              [x.usdFx, x.usdVoucher, x.usdPresentation].join(" / ")
-            : ""),
-      x.fees != null ? x.fees + " " + x.currency + " / " + x.feeMode : "",
-      x.capacity && x.capacity + " places",
-      x.description,
-      x.notes,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-  return `<div class="page bar"><h1>Référentiels</h1>${btn("new", "Ajouter", "plus", "primary")}</div><div class="categories">${Object.entries(
-    catalogNames,
-  )
-    .map(([k, t]) =>
-      btn("category:" + k, t, "", category === k ? "primary" : ""),
-    )
-    .join(
-      "",
-    )}</div><div class="tools bar"><input id="filter" type="search" placeholder="Rechercher…">${q ? btn("back", "Reprendre le devis", "arrow-left", "ghost") : ""}</div>${category === "distances" ? `<div class="lookup"><input id="origin" placeholder="Origine"><input id="destination" placeholder="Destination">${btn("swap", "", "arrow-left-right", "ghost", "Inverser le trajet")}${btn("route", "Comparer", "route")}<output id="routeResult"></output></div>` : ""}<article class="directory">${rows.map((x) => `<div class="line"><button class="record ghost" data-a="edit:${x.id}"><span>${esc(x.name)}<small>${esc(detail(x))}</small></span>${icon("pencil")}</button>${btn("delete:" + x.id, "", "trash-2", "danger", "Supprimer")}</div>`).join("")}<p class="empty">Aucun résultat dans cette rubrique.</p></article>`;
+  return referentialsPage({
+    catalog: db.catalog || [],
+    category,
+    names: catalogNames,
+    season,
+    back: !!q,
+  });
 }
 function widgets(data, schema) {
   let seq = 0;
@@ -1382,8 +1365,13 @@ async function handle(action) {
     return window.print();
   }
   if (a === "category") {
+    if (!Object.hasOwn(catalogNames, b)) return;
     category = b;
-    return render();
+    try {
+      localStorage.setItem("safari.referentiel", b);
+    } catch {}
+    render();
+    return $(`.ref-cat[data-cat="${b}"]`)?.focus({ preventScroll: true });
   }
   if (a === "route" || a === "swap") {
     const origin = $("#origin"),
@@ -1394,28 +1382,22 @@ async function handle(action) {
       ["Le plus court", shortest],
       ["Le plus rapide", fastest],
     ];
-    $("#routeResult").textContent = routes
+    // One line per criterion: label, the stops, then distance and time.
+    $("#routeResult").innerHTML = routes
       .map(([label, find]) => {
         const path = find(
           records("distances"),
           origin.value,
           destination.value,
         );
-        return (
-          label +
-          " · " +
-          (path
-            ? path.path.join(" → ") +
-              " · " +
-              path.km +
-              " km · " +
-              (path.minutes
-                ? path.minutes + " min indicatives"
-                : "durée inconnue")
-            : "aucun trajet renseigné")
-        );
+        return `<p class="ref-route"><b>${label}</b>${
+          path
+            ? `<span class="ref-route-path">${path.path.map(esc).join(icon("arrow-right"))}</span><span class="ref-route-km">${path.km} km</span><span class="ref-route-time">${path.minutes ? driveTime(path.minutes) : "Durée inconnue"}</span>`
+            : `<span class="ref-route-none">Aucun trajet renseigné entre ces localités</span>`
+        }</p>`;
       })
-      .join("\n");
+      .join("");
+    icons();
     return;
   }
   if (a === "catalog" || a === "quotes" || Object.hasOwn(tables, a)) {
@@ -1949,7 +1931,64 @@ function inline(el) {
   syncDirty();
   refresh();
 }
+function searchCatalog() {
+  return applySearch({
+    catalog: db.catalog || [],
+    category,
+    names: catalogNames,
+  });
+}
+// Référentiels keys: / focuses the search, Échap clears it, Entrée opens the
+// first list holding a match when the open one has none, ↓ enters the list.
+document.addEventListener("keydown", (e) => {
+  if (section !== "catalog" || e.defaultPrevented) return;
+  const field = $("#refSearch");
+  if (!field) return;
+  const typing = e.target.closest?.(
+    "input, textarea, select, [contenteditable]",
+  );
+  if (e.key === "/" && !typing && !$("dialog[open]")) {
+    e.preventDefault();
+    return field.select();
+  }
+  if (
+    e.target.classList?.contains("ref-row") &&
+    /^Arrow(Up|Down)$/.test(e.key)
+  ) {
+    const rows = [
+      ...document.querySelectorAll(
+        ".ref-line:not([hidden], .catalog-filtered) .ref-row",
+      ),
+    ];
+    const at = rows.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1);
+    e.preventDefault();
+    return (at < 0 ? field : rows[at] || e.target).focus();
+  }
+  if (e.target !== field) return;
+  if (e.key === "Escape" && field.value) {
+    e.preventDefault();
+    field.value = refSearch.query = "";
+    return searchCatalog();
+  }
+  if (e.key === "Enter") {
+    e.preventDefault();
+    if (document.querySelector(".ref-line:not([hidden])")) return;
+    const [next] = searchCatalog() || [];
+    if (next)
+      handle("category:" + next[0]).then(() => $("#refSearch")?.focus());
+  }
+  if (e.key === "ArrowDown") {
+    e.preventDefault();
+    document
+      .querySelector(".ref-line:not([hidden], .catalog-filtered) .ref-row")
+      ?.focus();
+  }
+});
 document.oninput = (e) => {
+  if (e.target.id === "refSearch") {
+    refSearch.query = e.target.value;
+    return searchCatalog();
+  }
   if (e.target.id === "markup") markup(e.target);
   if (e.target.dataset.k) inline(e.target);
   if (e.target.id === "filter")
@@ -1964,6 +2003,7 @@ document.oninput = (e) => {
 };
 document.onchange = (e) => {
   let el = e.target;
+  if (el.closest?.(".catalog-filters")) return searchCatalog();
   if (el.id === "markup") el.value = q.markup;
   if (el.dataset.k) el.value = q.stops[el.dataset.i][el.dataset.k];
 };

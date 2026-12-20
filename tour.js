@@ -138,9 +138,9 @@ const steps = [
   },
   {
     view: ["catalog"],
-    target: ".categories",
+    target: ".ref-rail",
     title: "Référentiels",
-    body: "Frais de dossier, cinq niveaux de saison datés, cours de change, localités, distances, contenus, marchés et véhicules. Ces valeurs alimentent contrats et devis : un nouveau devis reprend le dernier cours disponible. Dans Distances, comparez le trajet le plus court et le plus rapide.",
+    body: `Les rubriques sont classées par usage : tarifs, géographie, trajets, commercial et documents. Ces valeurs alimentent contrats et devis : un nouveau devis reprend le dernier cours en vigueur. La recherche parcourt toutes les rubriques, ${k("/")} y place le curseur. Dans Distances, comparez le trajet le plus court et le plus rapide.`,
   },
   {
     title: "Saisie rapide au clavier",

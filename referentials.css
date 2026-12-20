@@ -1,0 +1,872 @@
+/* Référentiels: grouped index on the left, the open list on the right.
+   Loaded after theme.css; every rule is scoped to the page. */
+.ref-top {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  margin-bottom: 22px;
+}
+.ref-top h1 {
+  flex: none;
+  margin-block: 0;
+  white-space: nowrap;
+}
+.ref-top .ref-search {
+  flex: 0 1 440px;
+  width: auto;
+  min-width: 240px;
+  height: 40px;
+  gap: 8px;
+  padding-inline: 12px 8px;
+  align-items: center;
+  color: var(--faint);
+}
+.ref-search svg {
+  width: 16px;
+  flex: none;
+}
+.ref-search input {
+  padding: 0;
+  font-size: 14px;
+}
+.ref-search input::placeholder {
+  color: var(--faint);
+}
+.ref-search kbd {
+  font: 600 11px/1 inherit;
+  color: var(--faint);
+  border: 1px solid var(--edge);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 3px 6px;
+  transition: opacity var(--fast) var(--ease);
+}
+.ref-search:focus-within kbd {
+  opacity: 0;
+}
+
+.ref-layout {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  padding-bottom: 48px;
+}
+
+/* Index */
+.ref-rail {
+  position: sticky;
+  top: 20px;
+  display: grid;
+  gap: 18px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: -4px;
+  padding: 4px;
+}
+.ref-group {
+  display: grid;
+  gap: 1px;
+}
+.ref-group-title {
+  margin: 0 0 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.ref-layout .ref-cat {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 13.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+.ref-cat > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ref-cat svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+  color: var(--faint);
+  transition: color var(--fast) var(--ease);
+}
+.ref-count {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.ref-layout .ref-cat:hover:enabled {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ref-layout .ref-cat:active:enabled {
+  scale: 1;
+}
+.ref-layout .ref-cat.is-on,
+.ref-layout .ref-cat.is-on:hover:enabled {
+  background: var(--pale);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ref-cat.is-on svg,
+.ref-cat.is-on .ref-count {
+  color: var(--blue);
+}
+.ref-cat.is-dim {
+  opacity: 0.42;
+}
+.ref-cat:not(.is-dim) .ref-count:not(:empty) {
+  transition: color var(--fast) var(--ease);
+}
+
+/* Open list */
+.ref-panel {
+  min-width: 0;
+}
+.ref-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.ref-tile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--pale);
+  color: var(--blue);
+}
+.ref-tile svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.8;
+}
+.ref-title {
+  flex: 1;
+  min-width: 0;
+}
+.ref-title h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 21px;
+  font-weight: 640;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+.ref-title h2 small {
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--faint);
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ref-title p {
+  margin: 3px 0 0;
+  max-width: 68ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.ref-top .ref-search {
+  margin-left: auto;
+}
+.ref-top .ref-tools {
+  margin: 0;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.ref-top .ref-tools button {
+  white-space: nowrap;
+}
+.ref-head > .primary {
+  flex: none;
+  gap: 6px;
+  height: 36px;
+  white-space: nowrap;
+}
+.ref-head > .primary svg,
+.ref-blank .primary svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Place and content filters, added by catalog-extra.js. */
+.ref-panel .catalog-filters {
+  margin: 0 0 12px;
+}
+.ref-panel .catalog-filters select {
+  flex: 0 1 220px;
+}
+
+/* Rows */
+.ref-list {
+  border-radius: 14px;
+  border-color: var(--edge);
+}
+.ref-columns,
+.ref-row {
+  display: grid;
+  grid-template-columns: var(--ref-cols);
+  gap: 16px;
+  align-items: center;
+}
+.ref-columns {
+  padding: 10px 62px 10px 18px;
+  background: #f7f7f9;
+  border-bottom: 1px solid var(--edge-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ref-layout .ref-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  padding: 0;
+  border-top: 1px solid var(--edge-soft);
+}
+.ref-columns + .ref-line {
+  border-top: 0;
+}
+.ref-layout .ref-line[hidden] {
+  display: none;
+}
+.ref-layout .ref-row {
+  width: 100%;
+  min-height: 58px;
+  padding: 11px 0 11px 18px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 450;
+  font-size: 13.5px;
+  text-align: left;
+}
+.ref-layout .ref-row:hover:enabled {
+  background: transparent;
+  color: var(--ink);
+}
+.ref-layout .ref-row:active:enabled {
+  scale: 1;
+}
+.ref-layout .ref-row:focus-visible {
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+.ref-layout .ref-line:has(.ref-row:hover) .ref-name b {
+  color: var(--blue-strong);
+}
+.ref-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+.ref-name b {
+  flex: 1 0 100%;
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+  transition: color var(--fast) var(--ease);
+}
+.ref-name small {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  max-width: 100%;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ref-cell {
+  min-width: 0;
+  color: #3d3d48;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-cell.num,
+.ref-columns .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ref-none {
+  color: #c2c2cc;
+}
+.ref-dir {
+  display: inline-flex;
+  vertical-align: -2px;
+  color: var(--faint);
+  margin-inline: 2px;
+}
+.ref-dir svg {
+  width: 14px;
+  height: 14px;
+}
+.ref-layout .ref-delete {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  color: var(--faint);
+  display: grid;
+  place-items: center;
+}
+.ref-layout .ref-delete svg {
+  width: 16px;
+  height: 16px;
+}
+.ref-layout .ref-delete:hover:enabled {
+  color: #b3261e;
+  background: #fdeeec;
+}
+
+/* Marks */
+.ref-badge,
+.ref-flag,
+.ref-tag,
+.ref-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ref-badge {
+  background: var(--pale);
+  color: var(--blue-strong);
+}
+.ref-flag {
+  background: #fff3df;
+  color: #8a5300;
+}
+.ref-tag {
+  background: #f1f1f4;
+  color: #4a4a55;
+}
+.ref-level {
+  padding: 0;
+  color: var(--ink);
+  font-weight: 550;
+  font-size: 13px;
+}
+.ref-level::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+.ref-level,
+.ref-span {
+  --tone: #a9a9b6;
+}
+[data-tone="1"] {
+  --tone: #6aa3d8;
+}
+[data-tone="2"] {
+  --tone: #5db08f;
+}
+[data-tone="3"] {
+  --tone: #d9b23f;
+}
+[data-tone="4"] {
+  --tone: #e3853f;
+}
+[data-tone="5"] {
+  --tone: #d4524a;
+}
+.ref-period {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Season calendar */
+.ref-cal {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 16px;
+  padding: 16px 18px 14px;
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+}
+.ref-cal-year {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 14px;
+}
+.ref-cal-year > b {
+  font-size: 13px;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+}
+.ref-cal-year > small {
+  justify-self: start;
+}
+.ref-cal-track {
+  position: relative;
+  height: 30px;
+  border-radius: 8px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      transparent 0 calc(100% / 12 - 1px),
+      #fff calc(100% / 12 - 1px) calc(100% / 12)
+    ),
+    #f1f1f4;
+}
+.ref-cal-axis {
+  margin-bottom: -8px;
+}
+.ref-cal-axis > div {
+  position: relative;
+  height: 14px;
+}
+.ref-cal-axis span {
+  position: absolute;
+  translate: -50% 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--faint);
+}
+.ref-layout .ref-span {
+  position: absolute;
+  inset-block: 3px;
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--tone);
+  opacity: 0.88;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 45%);
+}
+.ref-layout .ref-span:hover:enabled {
+  background: var(--tone);
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 60%),
+    0 4px 12px -4px var(--tone);
+}
+.ref-layout .ref-span:active:enabled {
+  scale: 1;
+}
+.ref-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 0 58px;
+}
+.ref-cal-legend .ref-level {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Route calculator */
+.ref-lookup {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  background: white;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+}
+.ref-lookup-title {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.ref-lookup-title > svg {
+  width: 18px;
+  color: var(--blue);
+}
+.ref-lookup-title span {
+  display: grid;
+}
+.ref-lookup-title b {
+  font-size: 14px;
+  font-weight: 620;
+}
+.ref-lookup-title small {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.ref-lookup-fields {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.ref-field {
+  flex: 1 1 200px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: white;
+  color: var(--faint);
+  transition:
+    border-color var(--fast) var(--ease),
+    box-shadow var(--base) var(--ease);
+}
+.ref-field svg {
+  width: 15px;
+  flex: none;
+}
+.ref-field:focus-within {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.ref-layout .ref-field input {
+  border: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  box-shadow: none;
+}
+.ref-layout .ref-swap {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+.ref-swap svg {
+  width: 16px;
+}
+.ref-lookup [data-a="route"] {
+  gap: 6px;
+  height: 38px;
+}
+.ref-lookup [data-a="route"] svg {
+  width: 16px;
+}
+.ref-layout .ref-lookup output {
+  white-space: pre-line;
+  padding: 10px 12px;
+  background: var(--pale);
+  color: #2e2a7a;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.ref-lookup .supplier-lookup {
+  margin: 0;
+}
+
+/* Empty list and empty search */
+.ref-blank {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 56px 24px;
+  border: 1px dashed #d6d6de;
+  border-radius: 16px;
+  text-align: center;
+}
+.ref-blank h3 {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+}
+.ref-blank p {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.ref-blank > .primary {
+  margin-top: 8px;
+  gap: 6px;
+}
+.ref-blank:has(.ref-miss:not([hidden])) > :not(.ref-miss) {
+  display: none;
+}
+.ref-miss {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 36px 20px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+.ref-blank .ref-miss {
+  padding: 0;
+}
+.ref-miss[hidden] {
+  display: none;
+}
+.ref-miss p {
+  margin: 0;
+}
+.ref-miss b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ref-elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.ref-layout .ref-elsewhere button {
+  gap: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  padding: 6px 12px;
+  background: white;
+}
+.ref-elsewhere button b {
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Content preview (catalog-extra.js) */
+.ref-layout .show-service-content .ref-line .info-preview {
+  grid-column: 1 / -1;
+  padding: 0 18px 18px;
+  color: #3d3d48;
+}
+
+@media screen and (max-width: 1000px) {
+  .ref-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .ref-rail {
+    position: static;
+    display: flex;
+    gap: 6px;
+    max-height: none;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: calc(var(--pad, 16px) * -1);
+    padding: 2px var(--pad, 16px) 6px;
+    mask-image: linear-gradient(90deg, #000 92%, transparent);
+  }
+  .ref-group {
+    display: flex;
+    gap: 6px;
+  }
+  .ref-group + .ref-group {
+    padding-left: 6px;
+    border-left: 1px solid var(--edge);
+  }
+  .ref-group-title {
+    display: none;
+  }
+  .ref-layout .ref-cat {
+    flex: none;
+    width: auto;
+    grid-template-columns: 16px auto auto;
+    gap: 7px;
+    border: 1px solid var(--edge);
+    background: white;
+  }
+  .ref-layout .ref-cat.is-on {
+    border-color: transparent;
+  }
+  .ref-count:empty {
+    display: none;
+  }
+  .ref-cat > span {
+    overflow: visible;
+  }
+}
+@media screen and (max-width: 760px) {
+  .ref-top {
+    flex-wrap: wrap;
+  }
+  .ref-top .ref-search {
+    width: 100%;
+  }
+  .ref-search kbd {
+    display: none;
+  }
+  .ref-head {
+    flex-wrap: wrap;
+  }
+  .ref-title {
+    flex-basis: calc(100% - 56px);
+  }
+  .ref-head > .primary {
+    order: 3;
+  }
+  .ref-cal-year {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .ref-cal-year > small {
+    grid-column: 2;
+  }
+  .ref-cal-legend {
+    margin-left: 50px;
+  }
+  .ref-columns {
+    display: none;
+  }
+  .ref-layout .ref-row {
+    justify-content: flex-start;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    padding-block: 14px;
+  }
+  .ref-name {
+    flex: 1 0 100%;
+  }
+  .ref-cell {
+    font-size: 12.5px;
+    white-space: normal;
+  }
+  .ref-cell.num {
+    text-align: left;
+  }
+  .ref-cell::before {
+    content: attr(data-label) " ";
+    color: var(--faint);
+  }
+  .ref-cell:has(> .ref-none:only-child) {
+    display: none;
+  }
+}
+@media print {
+  .ref-rail,
+  .ref-search,
+  .ref-tools,
+  .ref-head > .primary,
+  .ref-lookup,
+  .ref-delete,
+  .ref-tile,
+  .ref-cal {
+    display: none !important;
+  }
+  .ref-layout {
+    display: block;
+  }
+  .ref-columns {
+    padding-right: 18px;
+  }
+  .ref-layout .ref-line {
+    grid-template-columns: 1fr;
+    break-inside: avoid;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ref-cat svg,
+  .ref-name b,
+  .ref-search kbd {
+    transition: none;
+  }
+}
+
+/* Route results */
+.ref-layout .ref-lookup output {
+  display: grid;
+  gap: 2px;
+  padding: 4px 0 0;
+  background: none;
+  white-space: normal;
+}
+.ref-route {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #f7f7f9;
+  color: var(--ink);
+  font-size: 13px;
+}
+.ref-route b {
+  font-weight: 600;
+}
+.ref-route-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: #3d3d48;
+}
+.ref-route-path svg {
+  width: 13px;
+  height: 13px;
+  color: var(--faint);
+}
+.ref-route-km,
+.ref-route-time {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+.ref-route-time {
+  min-width: 64px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.ref-route-none {
+  grid-column: 2 / -1;
+  color: var(--muted);
+}
+.ref-lookup .leg-breakdown {
+  margin: 0;
+}
+.ref-lookup .leg-breakdown:empty {
+  display: none;
+}
+.ref-cell.num + .ref-cell:not(.num),
+.ref-columns .num + span:not(.num) {
+  padding-left: 12px;
+}
+@media screen and (max-width: 760px) {
+  .ref-route {
+    grid-template-columns: 1fr auto auto;
+  }
+  .ref-route b {
+    grid-column: 1 / -1;
+  }
+}
+.ref-list:not(:has(.ref-line:not([hidden], .catalog-filtered))) .ref-columns {
+  display: none;
+}

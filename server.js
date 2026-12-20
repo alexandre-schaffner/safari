@@ -18,6 +18,8 @@ const files = {
   "/tour.css": "tour.css",
   "/renew.js": "renew.js",
   "/catalog-extra.js": "catalog-extra.js",
+  "/referentials.js": "referentials.js",
+  "/referentials.css": "referentials.css",
   "/catalog-extra.css": "catalog-extra.css",
   "/contract-extra.js": "contract-extra.js",
   "/quote-extra.js": "quote-extra.js",

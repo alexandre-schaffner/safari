@@ -37,3 +37,11 @@ Le mouvement signale un changement d’état, jamais une décoration. La pastill
 ## Comportement des composants
 
 Les composants interactifs reposent sur UI SDK (`@ui-sdk/web`, version figée 0.1.0-beta.25) : le menu Filtres (`ui-popover`), la recherche dans les longues listes (`ui-combobox`), les rubriques des formulaires et les vues du devis (`ui-tabs`). UI SDK gère le placement, le clavier, le focus et l’ARIA. Safari ne fournit que le style, dans `theme.css`. La liste native reste la source de vérité. La recherche ne fait qu’y choisir une option et déclenche les événements habituels. Les fichiers sont servis depuis `node_modules/@ui-sdk/web/browser` et chargés par `ui-sdk.js` avant `app.js`.
+
+## Référentiels
+
+La page sépare l’index des rubriques et la liste ouverte. L’index range les seize rubriques par usage : Tarifs, Géographie, Trajets, Commercial et Documents. Il affiche le nombre de fiches de chaque rubrique. La rubrique ouverte est mémorisée d’une visite à l’autre. Sous 1 000 px, l’index devient une rangée de pastilles qui défile horizontalement.
+
+La recherche parcourt toutes les rubriques, sans tenir compte des accents. Pendant la saisie, l’index affiche le nombre de résultats par rubrique et estompe les rubriques sans résultat. Si la rubrique ouverte ne contient rien, la page propose les rubriques qui contiennent le terme. Entrée ouvre la première d’entre elles. `/` place le curseur dans la recherche, Échap l’efface, ↓ et ↑ parcourent les fiches.
+
+Chaque rubrique a ses propres colonnes. Les montants, cours, distances et durées s’alignent à droite en chiffres tabulaires. Le cours le plus récent déjà en vigueur porte la mention « En vigueur ». Le barème par défaut porte la mention « Par défaut ». Une localité sans code ou sans tronçon porte un repère orange. Les saisons suivent l’ordre du calendrier, sur une frise par année. Chaque niveau y a sa couleur, du bleu (basse) au rouge (pointe). La frise signale les jours sans saison. Un segment ouvre la saison concernée. Le calcul d’itinéraire de Distances présente le trajet le plus court et le plus rapide sur deux lignes comparables. Une rubrique vide explique son usage et propose de créer la première fiche. La logique vit dans `referentials.js`, le style dans `referentials.css`, chargé après `theme.css`.

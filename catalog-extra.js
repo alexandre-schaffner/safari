@@ -344,7 +344,7 @@ function routeDetail(db) {
   }
   if (options.length) lookup.before(group);
   const steps = node("div", null, "leg-breakdown");
-  lookup.after(steps);
+  lookup.append(steps);
   new MutationObserver(() => {
     steps.replaceChildren();
     if (!out.textContent) return;
@@ -398,49 +398,28 @@ export function enhanceCatalogList(section, category, db) {
   if (["clients", "suppliers"].includes(section)) reports(section, db, dir);
   if (section !== "catalog") return;
   if (category === "distances") routeDetail(db);
-  const rows = records(db, category);
-  if (
-    ![
-      "content",
-      "places",
-      "fees",
-      "teams",
-      "distances",
-      "legs",
-      "borders",
-    ].includes(category)
-  )
-    return;
+  // Lines carry their record id: the page sorts them its own way.
+  const byId = new Map(records(db, category).map((r) => [r.id, r]));
   const elements = Array.from(dir.querySelectorAll(".line"));
+  const rows = elements.map((el) => byId.get(el.dataset.id) || {});
+  if (!["content", "places"].includes(category)) return;
   const diagnose = category === "places" ? placeIndex(db) : null;
   for (const [i, row] of rows.entries()) {
-    const el = elements[i]?.querySelector(".record span");
+    const el = elements[i]?.querySelector(".ref-name");
     if (!el) continue;
     let extra = "";
     if (category === "places") {
       const { issues, suppliers } = diagnose(row);
-      extra = [...issues, ...suppliers.map((s) => s.name)].join(" · ");
+      for (const issue of issues) el.append(node("span", issue, "ref-flag"));
+      extra = suppliers.map((s) => s.name).join(" · ");
     } else if (category === "content")
       extra = [
-        row.supplierName,
-        row.language,
-        row.display,
         row.summary,
         row.author,
         ...(row.translations || []).map((t) => t.title),
       ]
         .filter(Boolean)
         .join(" · ");
-    else if (category === "teams")
-      extra = (row.teamMembers || []).map((m) => m.person).join(" · ");
-    else if (category === "fees" && row.defaultFee === "Oui")
-      extra = "Barème par défaut";
-    else if (category === "distances")
-      extra =
-        (row.minutes ? row.minutes + " min" : "Durée inconnue") +
-        (row.reverse === "Oui" ? " · Deux sens" : " · Sens unique");
-    else if (category === "borders" || category === "legs")
-      extra = row.language;
     if (extra) el.append(node("small", extra));
   }
   if (!["places", "content"].includes(category)) return;
