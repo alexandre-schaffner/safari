@@ -19,6 +19,9 @@ if (
   });
 }
 const files = {
+  "/trip-options.js": "trip-options.js",
+  "/pricing-rules.js": "pricing-rules.js",
+  "/decimal.mjs": "node_modules/decimal.js/decimal.mjs",
   "/pictures.js": "pictures.js",
   "/places.js": "places.js",
   "/currencies.js": "currencies.js",
@@ -129,7 +132,10 @@ const server = Bun.serve({
       return new Response(null, { status: 403 });
     try {
       let input = await req.json();
-      let result = await db.tx((t) => run(t, agency, input));
+      const admin =
+        !!env.SAFARI_ADMIN_TOKEN &&
+        req.headers.get("authorization") === "Bearer " + env.SAFARI_ADMIN_TOKEN;
+      let result = await db.tx((t) => run(t, agency, input, admin));
       return Response.json({ agency, result });
     } catch (e) {
       console.error(e.message);

@@ -4,6 +4,9 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   /><title>Safari · Cotations</title>
+  <script type="importmap">
+    { "imports": { "decimal.js": "/decimal.mjs" } }
+  </script>
   <script>
     // Starts the data read while the modules load; app.js picks it up.
     window.safariBoot = fetch("/api", {

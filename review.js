@@ -1,6 +1,7 @@
+import { types, fillRooms, roomPlan, roomIssues } from "./trip-options.js";
 import { advanced, cascade, geography, locationOf } from "./criteria.js";
 import { audit, costs, materialisation, seriesRows } from "./reports.js";
-import { starts, departure } from "./departures.js";
+import { starts, departure, opsProblems } from "./departures.js";
 export const titles = {
   seriesList: "Séries par client",
   services: "Contrôle des prestations",
@@ -27,6 +28,9 @@ const headings = {
   last: "Au",
   people: "Voyageurs",
   alert: "Contrôle",
+  occupied: "Places occupées",
+  loadedKm: "Km en charge",
+  emptyKm: "Km à vide",
   trace: "Calcul",
   driverAmount: "Part chauffeur €",
   amount: "Montant €",
@@ -64,7 +68,7 @@ const columns = {
   services:
     "reference created title start end customer kind provider service step when last amount alert",
   transport:
-    "reference created title start end customer provider service step when last people vehicles capacity km minimum driver fuel currency driverAmount trace alert",
+    "reference created title start end customer provider service step when last people occupied vehicles capacity loadedKm emptyKm km minimum driver fuel currency driverAmount trace alert",
   fees: "code reference created title start end customer seller travelType series fee unit currency basis qty amount totalFees alert",
   statistics: "name initial amendments ops ratio unquoted cancelled",
   costs:
@@ -164,6 +168,7 @@ export function renderReport(host, type, db, versions, open) {
     add("zero", "Inclure les coûts nuls", "checkbox");
   } else {
     range("created", "Création");
+    if (!stats) range("travel", "Départ");
     add(
       "hof",
       "HOF",
@@ -370,6 +375,12 @@ export function linkDialog(modal, db, versions, save, show, source) {
           .join(" / "),
         group,
       );
+      const problems = opsProblems(trip);
+      if (!link?.dossier)
+        for (const issue of problems) {
+          el("p", issue.message, group);
+          button(group, "Corriger", () => source(code, v, issue));
+        }
       const series = field(group, "Série opérationnelle", [
         ["", "Choisir une série"],
         ...unique([
@@ -409,7 +420,7 @@ export function linkDialog(modal, db, versions, save, show, source) {
             )
           )
             submit("ops");
-        }).disabled = q.status !== "Confirmed";
+        }).disabled = q.status !== "Confirmed" || problems.length > 0;
     }
   }
   version.onchange = draw;
@@ -471,10 +482,146 @@ export function dossierView(
       " €",
     host,
   );
+  if (q.rooming?.[q.start]?.length) {
+    el("h3", "Répartition des chambres", host);
+    for (const row of q.rooming[q.start])
+      el(
+        "p",
+        [
+          "Chambre " + row.room,
+          row.type,
+          row.category,
+          row.firstName,
+          row.lastName,
+          row.age != null ? row.age + " ans" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        host,
+      );
+  }
   button(host, "Version source", () => source(code, v));
   if (!cancelled)
     button(host, "Annuler le tour", () => {
       if (confirm("Annuler ce tour en conservant le dossier ?")) cancel(id);
     });
   button(host, "Fermer", () => modal.close());
+}
+
+export function roomingDialog(modal, q, locked, apply) {
+  modal.replaceChildren();
+  modal.setAttribute("aria-label", "Répartition des chambres");
+  modal.removeAttribute("aria-labelledby");
+  const host = el("div", "", modal);
+  host.className = "operations rooming";
+  el("h2", "Répartition des chambres", host);
+  const choices = [
+    ...starts(q).map((d) => [d, "Départ " + d]),
+    ...(q.patterns || []).map((p, i) => [p.patternId, "Variante " + (i + 1)]),
+  ];
+  const pick = field(host, "Répartition tarifaire", choices);
+  const content = el("div", "", host);
+  const lists = structuredClone(q.rooming || {});
+  function draw() {
+    content.replaceChildren();
+    const key = pick.value;
+    const plan = roomPlan(q, key);
+    const rows = lists[key] || [];
+    el(
+      "p",
+      plan.people.length +
+        " personnes · " +
+        types
+          .map((t) => t + " × " + plan.rooms.filter((x) => x === t).length)
+          .join(" · "),
+      content,
+    );
+    const counts = new Map();
+    for (const person of plan.people) {
+      const label =
+        person.category + (person.shared ? " (partage adulte)" : "");
+      counts.set(label, (counts.get(label) || 0) + 1);
+    }
+    el(
+      "p",
+      [...counts].map(([label, count]) => label + " × " + count).join(" · "),
+      content,
+    );
+    if (plan.auto)
+      el(
+        "small",
+        "Chambres proposées automatiquement, sans incidence sur le tarif.",
+        content,
+      );
+    if (!locked)
+      button(content, "Compléter les personnes manquantes", () => {
+        lists[key] = fillRooms(plan, rows);
+        draw();
+      });
+    const messages = el("output", "", content);
+    const diagnose = () => {
+      messages.textContent = roomIssues(plan, rows).join(" / ");
+    };
+    diagnose();
+    for (const row of rows) {
+      const group = el("fieldset", "", content);
+      group.disabled = locked;
+      const target = plan.people.find((x) => x.person === row.person);
+      el(
+        "legend",
+        "N° " +
+          row.person +
+          " · " +
+          (target?.category || "À retirer") +
+          (target?.shared ? " · partage adulte" : ""),
+        group,
+      );
+      const fields = el("div", "", group);
+      fields.className = "fields";
+      for (const [k, label, options] of [
+        ["lastName", "Nom", "text"],
+        ["firstName", "Prénom", "text"],
+        [
+          "room",
+          "Chambre",
+          [
+            ["", "Non affectée"],
+            ...plan.rooms.map((t, i) => [String(i + 1), i + 1 + " · " + t]),
+          ],
+        ],
+        ["type", "Type", types],
+        [
+          "category",
+          "Catégorie",
+          [...new Set(plan.people.map((p) => p.category))],
+        ],
+        ...(target?.age != null ? [["age", "Âge", "number"]] : []),
+      ]) {
+        const input = field(fields, label, options);
+        input.value = row[k] ?? "";
+        input.oninput = () => {
+          row[k] = k === "age" ? input.valueAsNumber : input.value;
+          if (k === "room" && row.room) {
+            row.type = plan.rooms[+row.room - 1];
+            fields.querySelectorAll("select")[1].value = row.type;
+          }
+          diagnose();
+        };
+      }
+      if (!locked)
+        button(group, "Retirer", () => {
+          lists[key] = rows.filter((x) => x !== row);
+          draw();
+        });
+    }
+  }
+  pick.onchange = draw;
+  draw();
+  if (!locked)
+    button(host, "Appliquer", () => {
+      apply(lists);
+      modal.close();
+    });
+  button(host, locked ? "Fermer" : "Annuler", () => modal.close());
+  modal.showModal();
 }

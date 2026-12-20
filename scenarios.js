@@ -1,9 +1,12 @@
+import { displayRate } from "./currencies.js";
+import { selectedStops } from "./trip-options.js";
 import { partyFor } from "./quote-extra.js";
 import { date, calculate, number, check } from "./calc.js";
 
 import { applyFinance, prorata } from "./finance.js";
 export { attachService } from "./services.js";
 function offer(q) {
+  q = { ...q, stops: selectedStops(q) };
   const result = applyFinance(q, calculate(q));
   if (q.leaderMode === "Avec et sans accompagnateur") {
     check(q.leaders > 0, "Précisez le nombre d’accompagnateurs à loger.");
@@ -23,13 +26,14 @@ export function priceQuote(q) {
     !q.priceMode || ["Net", "Vente"].includes(q.priceMode),
     "Base de prix inconnue.",
   );
-  check(
-    q.seasonMode !== "Prorata" || q.priceMode !== "Vente",
-    "Le prorata exige des tarifs nets.",
-  );
   const allocation = q.seasonMode === "Prorata" ? prorata(q) : null;
   if (allocation) q = { ...q, markup: allocation.markup };
   const r = offer(q);
+  if (
+    q.referenceCurrency &&
+    !displayRate({ ...q, outputCurrency: q.referenceCurrency })
+  )
+    r.warnings.push("Cours de référence manquant · " + q.referenceCurrency);
   if (allocation) {
     r.seasonBreakdown = allocation.intervals;
     r.effectiveMarkup = allocation.markup;
@@ -60,6 +64,8 @@ export function priceQuote(q) {
       candidate.markup = prorata(candidate).markup;
     const other = offer(candidate);
     r.provisional ||= other.provisional;
+    r.feePending ||= other.feePending;
+    r.feeSignatures.push(...other.feeSignatures);
     for (const warning of other.warnings)
       r.warnings.push(start + " · " + other.people + " voyageurs · " + warning);
     const { adults, single, double, triple, quad } = party;
@@ -74,6 +80,11 @@ export function priceQuote(q) {
       quad,
       base: other.base,
       guided: other.guided,
+      pricing: other.lines.map((x) => ({
+        lineId: x.lineId,
+        source: x.saleSource,
+        sale: x.sale,
+      })),
       ...(other.withoutLeader ? { withoutLeader: other.withoutLeader } : {}),
     };
   }

@@ -325,13 +325,19 @@ export function prepareFlow(form) {
       "protectionSource",
       "protectionProof",
       "protectionAmount",
-    ],
-    () => f.costState.value + (f.protect.value === "Oui" ? " · P" : ""),
+    ].filter((name) => form.elements.namedItem(name)),
+    () => f.costState.value + (f.protect?.value === "Oui" ? " · P" : ""),
   );
   group(
     form,
-    "Retour à vide",
+    "Véhicule · places et trajets à vide",
     [
+      "transportOption",
+      "guideSeat",
+      "leaderSeat",
+      "beforeMode",
+      "beforeDays",
+      "beforeFixed",
       "returnMode",
       "returnOrigin",
       "returnDestination",
@@ -339,7 +345,7 @@ export function prepareFlow(form) {
       "returnKm",
       "returnFixed",
     ],
-    () => f.returnMode.value,
+    () => f.beforeMode.value + " / " + f.returnMode.value,
   );
   group(
     form,
@@ -509,7 +515,8 @@ export function serviceDrafts(f, stops, people, selling) {
     rows.parentElement.hidden = !vehicle;
     f.pickup.closest("details").hidden = !vehicle;
     for (const k of ["manual", "customMarkup"]) {
-      f[k].closest("details").hidden = selling && f[k].value !== "Oui";
+      f[k].closest("details").hidden =
+        k === "manual" && selling && f[k].value !== "Oui";
       f[k].dispatchEvent(new Event("change", { bubbles: true }));
     }
   };

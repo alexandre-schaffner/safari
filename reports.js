@@ -1,3 +1,4 @@
+import { feeDecision } from "./pricing-rules.js";
 import { ratesAt } from "./currencies.js";
 import {
   cents as round,
@@ -32,7 +33,7 @@ function selected(r, f) {
   );
 }
 export function feeRows(q, catalog) {
-  const seen = new Set();
+  const decision = feeDecision(q, q.result.people, q.result.days);
   return [q, ...(q.feeLines || [])].map((x, i) => {
     const preset = i ? x.template : x.feePreset;
     const template = catalog.find((c) => c.id === preset);
@@ -42,23 +43,29 @@ export function feeRows(q, catalog) {
       basis === "Groupe"
         ? 1
         : q.result.people * (basis === "Personne" ? 1 : q.result.days + 1);
-    const key = [x.fees, basis, currency].join("/");
-    const duplicate = seen.has(key) && x.fees > 0;
-    seen.add(key);
+    const duplicate = decision.duplicates[i];
     return {
       preset,
       basis,
       qty,
       unit: x.fees,
       currency,
-      fee: [i ? "Ajout" : "Base", template?.name || "Manuel", x.label]
+      fee: [
+        i ? "Ajout" : "Base",
+        template?.name || "Manuel",
+        i ? x.label : q.feeReason,
+      ]
         .filter(Boolean)
         .join(" · "),
       totalFees: q.result.base?.fees,
       amount: round(
         feeTotal(x, q.result.people, q.result.days, q.fx, q.usdFx, q.rates),
       ),
-      alert: duplicate ? "Doublon possible" : "",
+      alert: duplicate
+        ? decision.pending
+          ? "Doublon possible"
+          : "Frais distincts confirmés"
+        : "",
     };
   });
 }
@@ -128,7 +135,10 @@ export function serviceRows(q, db) {
             ? "Gratuit · " + l.freeReason
             : "Coût nul à vérifier",
         );
-      if (line?.vehicles && line.vehicles * r.capacity < q.result.people)
+      if (
+        line?.vehicles &&
+        line.vehicles * r.capacity < (line.occupied ?? q.result.people)
+      )
         checks.push("Capacité insuffisante");
       rows.push({
         i,
@@ -149,6 +159,11 @@ export function serviceRows(q, db) {
         capacity: r?.capacity,
         vehicles: line?.vehicles,
         km: line?.vehicleKm,
+        loadedKm: line?.loadedKm,
+        emptyKm: line?.emptyKm,
+        occupied: line?.occupied,
+        excluded: l.costState === "Exclu",
+        lineId: l.lineId,
         minimum: r?.dailyMinimum || 0,
         driver: [r?.driverMode, l.includeDriver, r?.driverDaily]
           .filter(Boolean)
@@ -162,17 +177,21 @@ export function serviceRows(q, db) {
   );
   for (const r of rows) {
     if (
+      !r.excluded &&
       r.kind === "Transport" &&
       rows.some(
         (x) =>
           x !== r &&
+          !x.excluded &&
           x.kind === "Transport" &&
           x.when <= r.last &&
           x.last >= r.when,
       )
     )
       r.checks.push("Chevauchement");
-    r.alert = r.checks.join(" · ");
+    r.alert = r.checks.length
+      ? [r.when, r.lineId, ...r.checks].filter(Boolean).join(" · ")
+      : "";
   }
   return rows;
 }
@@ -195,6 +214,7 @@ export function audit(db, type, f = {}) {
     };
     if (!selected(header, f)) continue;
     for (const start of starts(q)) {
+      if (!inside(start, f.travelFrom, f.travelTo)) continue;
       const links = db.links.filter(
         (l) => l.code === code && l.v === v && l.start === start,
       );
@@ -293,7 +313,7 @@ export function costs(db, f = {}, matches = () => true) {
         .flatMap((x) => (x.history || []).map((y) => y.when)),
       ...periods.flatMap((p) => [p.from, date(p.to, 1)]),
       ...(c.special || []).flatMap((p) => [p.when, date(p.when, 1)]),
-      ...(c.currency === "EUR" ? [] : fx.map((x) => x.fxDate)),
+      ...(["USD", "MGA"].includes(c.currency) ? fx.map((x) => x.fxDate) : []),
     ];
     const boundaries = [
       ...new Set(changes.filter((x) => x >= from && x <= to)),

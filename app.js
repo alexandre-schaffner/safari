@@ -1,3 +1,6 @@
+import { compareOptions } from "./trip-options.js";
+import { D, vehicleFields, rateKeys } from "./pricing-rules.js";
+import { feeRows } from "./reports.js";
 import { placeLabel, placeLinks } from "./places.js";
 import { resolveGallery } from "./pictures.js";
 import {
@@ -10,7 +13,13 @@ import { costSheet, scenarios } from "./cost-sheet.js";
 import { assignIds, isVehicle, statuses as costStates } from "./costing.js";
 import { assignment, cascade, geography, locationOf } from "./criteria.js";
 import { statuses, commercial } from "./departures.js";
-import { titles, renderReport, linkDialog, dossierView } from "./review.js";
+import {
+  roomingDialog,
+  titles,
+  renderReport,
+  linkDialog,
+  dossierView,
+} from "./review.js";
 import { batchDialog, renew } from "./renew.js";
 import { afterRender, beforeRender, tickPrice, toast } from "./motion.js";
 import { offerTour, startTour, tourButton } from "./tour.js";
@@ -114,12 +123,15 @@ function notify(msg) {
   toast($("#toast"), msg);
 }
 // ready: a response already requested for this input (the boot read).
-async function api(input = {}, ready) {
+async function api(input = {}, ready, token) {
   const res =
     ready ||
     (await fetch("/api", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: "Bearer " + token } : {}),
+      },
       body: JSON.stringify(input),
       signal: AbortSignal.timeout(60000),
     }).catch((e) => {
@@ -262,6 +274,10 @@ function render() {
     enhanceCatalogList(section, category, db);
     if (section === "catalog") {
       searchCatalog();
+      $(".ref-tools").insertAdjacentHTML(
+        "beforeend",
+        btn("protections", "Protections agence"),
+      );
       if (category === "sumcost") {
         let pos = -1;
         for (const [text, step] of [
@@ -446,7 +462,7 @@ function editor() {
   return `<div class="top"><div class="bar"><div class="path">${btn("quotes", "Cotations", "arrow-left", "ghost")} / <b>${code ? esc(q.reference || "C" + code) : "Nouveau devis"}</b>${code ? btn("history", "V" + v, "history", "ghost") : ""}</div><div class="actions"><small id="state" class="${dirty ? "changed" : ""}" aria-live="polite">${history() ? "Lecture seule" : dirty ? "Non enregistré" : "Enregistré"}</small>${history() && !archived() ? btn("amend", "Amender", "copy", "primary") : history() ? btn("latest", "Version actuelle", "undo", "primary") : btn("settings", "Paramètres", "settings-2", "", "Paramètres du voyage") + btn("save", "Enregistrer", "save", "primary")}</div></div>
 <h1>${esc(q.title)}${history() ? "" : btn("rename", "", "pencil", "ghost", "Renommer le voyage")}</h1>
 <div class="meta"><span>${icon("building-2")}${esc(q.customer.name)}</span><span>${icon("calendar-days")}<span id="dates">${dates(r)}</span></span><span>${icon("users")}${r.people} voyageurs</span><span>${icon("moon")}<span id="duration">${duration(r)}</span></span></div>
-<div class="tabs">${viewTabs()}<div class="space"></div>${tab === 2 && !history() ? btn("output", "Options", "settings-2", "ghost") : ""}${tab && tab !== 3 ? btn("rtf", tab === 1 ? "RTF interne" : "RTF", "download", "ghost") : ""}${tab ? btn("print", tab >= 2 ? "Imprimer / PDF" : "Imprimer", "printer", "ghost") : btn("foldAll", folded.size ? "Déplier" : "Replier", folded.size ? "unfold-vertical" : "fold-vertical", "ghost")}</div></div>
+<div class="tabs">${viewTabs()}<div class="space"></div>${tab === 0 ? btn("rooming", "Chambres") + btn("linkedOptions", "Options de voyage") : ""}${tab === 2 && !history() ? btn("output", "Options", "settings-2", "ghost") : ""}${tab && tab !== 3 ? btn("rtf", tab === 1 ? "RTF interne" : "RTF", "download", "ghost") : ""}${tab ? btn("print", tab >= 2 ? "Imprimer / PDF" : "Imprimer", "printer", "ghost") : btn("foldAll", folded.size ? "Déplier" : "Replier", folded.size ? "unfold-vertical" : "fold-vertical", "ghost")}</div></div>
 <div class="grid ${tab >= 2 ? "preview" : ""}"><ui-tabs-panel for="view" value="${tab}" as-child><section>${
     tab === 0
       ? `<fieldset ${history() ? "disabled" : ""}><div class="legend"><span>Étape et prestations</span><span>Détail</span><span>Qté × tarif</span><span>Coût net</span></div>${q.stops.map(stage).join("")}${btn("addstop", "Ajouter une étape", "plus", "wide")}</fieldset>`
@@ -485,6 +501,37 @@ const guided = (line) => line.kind === "Guide" && q.guide === "Sans guide";
 const hasSpecialRates = () =>
   q.roleRates?.length ||
   q.stops.some((s) => s.items.some((x) => x.customMarkup === "Oui"));
+function feeReview(r) {
+  if (!r.duplicateFees) return "";
+  const rows = feeRows({ ...q, result: r }, db.catalog).filter((x) => x.alert);
+  return (
+    "<article><b>Frais à rapprocher</b>" +
+    rows
+      .map(
+        (x) =>
+          "<p>" +
+          esc(
+            [
+              x.fee,
+              x.basis,
+              x.qty + " × " + x.unit + " " + x.currency,
+              money(x.amount),
+            ].join(" · "),
+          ) +
+          "</p>",
+      )
+      .join("") +
+    (history()
+      ? ""
+      : r.feePending
+        ? btn(
+            "confirmFees",
+            "Confirmer les frais distincts pour toutes les répartitions",
+          )
+        : "Frais distincts confirmés") +
+    "</article>"
+  );
+}
 function summary(r) {
   const o = offer(r),
     delta =
@@ -509,6 +556,7 @@ function summary(r) {
     .sort((a, b) => b[1] - a[1]);
   return `<article class="summary"><div class="hero"><b>${r.provisional ? "Prix provisoire" : "Prix par personne"}</b><div class="big" aria-live="polite">${money(o.pp)}</div><span>${delta ? (delta > 0 ? "+" : "") + money(delta) + " depuis V" + v : r.people + " voyageurs · " + (q.guide === "Les deux" ? "Sans guide" : esc(q.guide))}</span></div>
 <div class="details">${q.guide === "Les deux" ? pair("Avec guide / pers.", money(r.guided.pp)) : ""}${pair("Coût net", money(o.net))}${q.priceMode === "Vente" ? pair("Écart vente − net", money(o.margin)) : hasSpecialRates() ? pair("Majorations combinées", money(o.margin)) : q.seasonMode === "Prorata" ? pair("Prorata · " + r.effectiveMarkup.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %", money(o.margin)) : pair("Majoration " + (history() ? q.markup + " %" : '<label class="percent"><input type="number" id="markup" aria-label="Majoration en pourcentage" min="0" max="1000" step="0.01" value="' + q.markup + '">%</label>'), money(o.margin))}${financialRows(o, pair, money)}${pair("Frais de dossier", money(o.fees))}${o.tax ? pair("Taxe · " + esc(q.taxBasis || "Majoration seule"), money(o.tax)) : ""}<hr>${pair("Prix de vente", money(o.sale))}<small>Change utilisé · 1 € = ${q.fx.toLocaleString("fr-FR")} Ar${q.usdFx ? " · " + q.usdFx + " USD" : ""}</small>${history() ? "" : btn("pricing", "Ajuster les prix", "sliders-horizontal", "wide")}</div></article>
+${feeReview(r)}
 ${[...new Set(r.warnings)].map((w) => '<p class="warning">' + esc(w) + "</p>").join("")}
 ${o.net ? `<div class="breakdown"><b>Répartition des coûts</b><div class="strip">${parts.map(([k, x]) => '<i class="' + esc(k) + '" style="width:' + (100 * x) / o.net + '%"></i>').join("")}</div>${parts.map(([k, x]) => pair('<i class="' + esc(k) + '"></i>' + esc(k), money(x))).join("")}</div>` : ""}
 <button class="mobileprice" data-a="pricing">${money(o.pp)} / pers. <small>${delta ? (delta > 0 ? "+" : "") + money(delta) : "Prix de vente · " + money(o.sale)}</small></button>`;
@@ -536,10 +584,14 @@ function refresh() {
             : l.qty +
               " × " +
               (l.currency === "USD"
-                ? l.price.toLocaleString("fr-FR") + " USD"
+                ? l.price.toLocaleString("fr-FR", {
+                    maximumFractionDigits: 6,
+                  }) + " USD"
                 : l.currency === "MGA" &&
                     l.price / q.fx !== Math.round((l.price / q.fx) * 100) / 100
-                  ? l.price.toLocaleString("fr-FR") + " Ar"
+                  ? l.price.toLocaleString("fr-FR", {
+                      maximumFractionDigits: 6,
+                    }) + " Ar"
                   : money(l.price / (l.currency === "MGA" ? q.fx : 1)));
       $("#total" + i + "_" + j).textContent =
         l.costState && l.costState !== costStates[0]
@@ -618,7 +670,7 @@ function costs(r) {
     .map((l) => {
       const extra = (l.guideExtra || 0) + (l.kind === "Guide" ? l.total : 0);
       const base = l.kind === "Guide" && q.guide !== "Avec guide" ? 0 : l.total;
-      return `<tr><td>${day(l.start)}</td><td>${esc(l.name)}<small>${esc(l.unit)} ${esc([...(l.notes || []), l.fx && "Cours " + l.fx + " · brut " + l.raw + " · majoration " + l.markup + " %"].filter(Boolean).join(" · "))}</small></td><td>${l.qty}</td><td>${l.price.toLocaleString("fr-FR")} ${esc(l.currency)}</td><td>${guided(l) ? "Exclu" : money(base)}</td>${both ? "<td>" + (extra ? money(extra) : "—") + "</td>" : ""}</tr>`;
+      return `<tr><td>${day(l.start)}</td><td>${esc(l.name)}<small>${esc(l.unit)} ${esc([...(l.notes || []), l.saleSource, l.fx && "Cours " + l.fx + " · brut " + l.raw + " · majoration " + l.markup + " %"].filter(Boolean).join(" · "))}</small></td><td>${l.qty}</td><td>${l.price.toLocaleString("fr-FR", { maximumFractionDigits: 6 })} ${esc(l.currency)}</td><td>${guided(l) ? "Exclu" : money(base)}</td>${both ? "<td>" + (extra ? money(extra) : "—") + "</td>" : ""}</tr>`;
     })
     .join("");
   const breakdown = (r.seasonBreakdown || [])
@@ -636,13 +688,26 @@ function costs(r) {
         " %",
     )
     .join("<br>");
+  const ref = q.referenceCurrency || "EUR";
+  const refRate = displayRate({ ...q, outputCurrency: ref });
+  const refSale =
+    ref === "EUR"
+      ? ""
+      : refRate
+        ? " · " +
+          new D(o.sale)
+            .times(refRate)
+            .toFixed(q.rates?.[ref]?.digits ?? (ref === "MGA" ? 0 : 2)) +
+          " " +
+          ref
+        : " · Cours manquant pour " + ref;
   return `<article><p><b>Coûts internes · ${esc(q.reference || (code ? "C" + code : "…"))}</b> · 1 € = ${esc(q.fx)} Ar${q.usdFx ? " · " + esc(q.usdFx) + " USD" : ""}</p><div class="scroll"><table><thead><tr><th>Date</th><th>Prestation</th><th>Qté</th><th>Tarif</th><th>Coût</th>${both ? "<th>+ guide</th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div><p>${
     r.sections
       ? Object.entries(r.sections)
           .map(([name, value]) => esc(name) + " · " + money(value))
           .join(" / ") + "</p><p>"
       : ""
-  }Total net · ${money(o.net)} ${both ? "sans guide · " + money(r.guided.net) + " avec guide" : ""}</p><p>${q.priceMode === "Vente" ? "Écart vente − net" : hasSpecialRates() ? "Majorations combinées" : q.seasonMode === "Prorata" ? "Majoration proratisée · " + r.effectiveMarkup.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %" : "Majoration " + q.markup + " %"} · ${money(o.margin)}${breakdown ? "<small>" + breakdown + "</small>" : ""}${financialRows(o, (a, b) => "<br>" + a + " · " + b, money)}<br>Frais · ${money(o.fees)}<br>Taxe · ${money(o.tax)}<br><b>Vente · ${money(o.sale)}${both ? " sans guide · " + money(r.guided.sale) + " avec guide" : ""}</b></p>${comparisonTable(q, r)}${paymentReview()}</article>`;
+  }Total net · ${money(o.net)} ${both ? "sans guide · " + money(r.guided.net) + " avec guide" : ""}</p><p>${q.priceMode === "Vente" ? "Écart vente − net" : hasSpecialRates() ? "Majorations combinées" : q.seasonMode === "Prorata" ? "Majoration proratisée · " + r.effectiveMarkup.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) + " %" : "Majoration " + q.markup + " %"} · ${money(o.margin)}${breakdown ? "<small>" + breakdown + "</small>" : ""}${financialRows(o, (a, b) => "<br>" + a + " · " + b, money)}<br>Frais · ${money(o.fees)}<br>Taxe · ${money(o.tax)}<br><b>Vente · ${money(o.sale)}${esc(refSale)}${both ? " sans guide · " + money(r.guided.sale) + " avec guide" : ""}</b></p>${comparisonTable(q, r)}${paymentReview()}</article>`;
 }
 function clauseLibrary(field, kind) {
   if (!field) return;
@@ -708,6 +773,22 @@ const season = {
   peak: "Pointe",
   shoulder: "Intermédiaire",
 };
+const optionalRate = (label) => [label, "optionalRate"];
+const protectionFields = {
+  next: optionalRate("Protection N+1 (%)"),
+  second: optionalRate("Protection N+2 (%)"),
+  transport: optionalRate("Protection transport (%)"),
+};
+const runLegs = () => ({
+  originId: placeChoice("Origine liée"),
+  destinationId: placeChoice("Destination liée"),
+  origin: "Origine",
+  stop: "Arrêt",
+  destination: "Destination",
+  km: num("Km de base"),
+  extra: num("Km supplémentaires"),
+  note: "Notes",
+});
 const yes = (label) => select(label, ["Non", "Oui"]);
 const currency = select("Devise", ["EUR", "MGA", "USD"]);
 const feeMode = select("Base", ["Groupe", "Personne", "Personne / jour"]);
@@ -936,7 +1017,10 @@ function widgets(data, schema) {
       return `<details class="full"><summary>${label} · ${g.values.length}</summary><div id="rows${k}"></div><button type="button" id="more${k}">+ Ajouter une ligne</button></details>`;
     }
     value ??= type === "number" ? (a < 0 ? 0 : a) : "";
-    if (type === "select" && /(^|_)(currency|preferredCurrency)$/.test(k)) {
+    if (
+      type === "select" &&
+      /(^|_)(currency|preferredCurrency|referenceCurrency)$/.test(k)
+    ) {
       const codes = currencyCodes(db).filter(
         (c) => a.includes("EUR") || c !== "EUR",
       );
@@ -960,13 +1044,16 @@ function widgets(data, schema) {
         "</select></label>"
       );
     }
-    const inputType = /(^|_)email$/.test(k)
-      ? "email"
-      : /(^|_)phone$/.test(k)
-        ? "tel"
-        : type === "optional"
-          ? "date"
-          : type;
+    const inputType =
+      type === "optionalRate"
+        ? "number"
+        : /(^|_)email$/.test(k)
+          ? "email"
+          : /(^|_)phone$/.test(k)
+            ? "tel"
+            : type === "optional"
+              ? "date"
+              : type;
     const input =
       type === "select"
         ? `<select required name="${k}">${a
@@ -977,7 +1064,7 @@ function widgets(data, schema) {
             .join("")}</select>`
         : type === "textarea"
           ? `<textarea name="${k}">${esc(value)}</textarea>`
-          : `<input name="${k}" type="${inputType}" value="${esc(value)}" ${type === "number" ? 'min="' + a + '" max="' + b + '" step="' + c + '"' : ""} ${["date", "number"].includes(type) || (["title", "name", "ref", "detail", "origin", "destination"].includes(k) && !(k === "destination" && schema.booking)) ? "required" : ""}>`;
+          : `<input name="${k}" type="${inputType}" value="${esc(value)}" ${type === "optionalRate" ? 'min="0" step="0.000001" data-nullable="1"' : ""} ${type === "number" ? 'min="' + a + '" max="' + b + '" step="' + c + '"' : ""} ${["date", "number"].includes(type) || (["title", "name", "ref", "detail", "origin", "destination"].includes(k) && !(k === "destination" && schema.booking)) ? "required" : ""}>`;
     return `<label class="${type === "textarea" || k === "id" ? "full" : ""}">${label}${input}</label>`;
   }
   const html = Object.entries(schema)
@@ -993,7 +1080,34 @@ function widgets(data, schema) {
           Object.entries(g.fields)
             .map(([k, v]) => draw(prefix + k, v, x[k]))
             .join("") + '<button type="button" class="danger">Retirer</button>';
+        if (["returnLegs", "beforeLegs"].includes(g.key))
+          for (const key of ["origin", "destination"]) {
+            const input = row.querySelector('[name$="_' + key + '"]'),
+              pick = row.querySelector('[name$="_' + key + 'Id"]');
+            pick.onchange = () => {
+              const p = records("places").find((x) => x.id === pick.value);
+              if (p) input.value = p.name;
+              input.readOnly = !!p;
+            };
+            input.readOnly = pick.value !== "none";
+          }
+        if (g.key === "patterns")
+          row.dataset.pattern = x.patternId || crypto.randomUUID();
         row.querySelector("button").onclick = () => row.remove();
+        if (["beforeLegs", "returnLegs"].includes(g.key)) {
+          const up = document.createElement("button");
+          up.type = "button";
+          up.textContent = "Monter le tronçon";
+          up.onclick = () => {
+            const previous = row.previousElementSibling;
+            if (!previous) return;
+            row.parentNode.insertBefore(row, previous);
+            const i = g.rows.findIndex((x) => x.row === row),
+              j = g.rows.findIndex((x) => x.row === previous);
+            [g.rows[i], g.rows[j]] = [g.rows[j], g.rows[i]];
+          };
+          row.append(up);
+        }
         $("#rows" + g.key).append(row);
         g.rows.push({ row, prefix });
       };
@@ -1052,9 +1166,11 @@ function widgets(data, schema) {
   function read(f, data) {
     const readField = (el) =>
       el.type === "number"
-        ? el.dataset.auto && !el.value
-          ? 0
-          : el.valueAsNumber
+        ? el.dataset.nullable && !el.value
+          ? null
+          : el.dataset.auto && !el.value
+            ? 0
+            : el.valueAsNumber
         : el.value;
     for (const k of Object.keys(schema)) {
       const el = f.elements.namedItem(k);
@@ -1063,13 +1179,16 @@ function widgets(data, schema) {
     for (const g of groups)
       data[g.key] = g.rows
         .filter((x) => x.row.isConnected)
-        .map(({ prefix }) =>
-          Object.fromEntries(
-            Object.keys(g.fields).map((k) => [
+        .map(({ prefix, row }) =>
+          Object.fromEntries([
+            ...Object.keys(g.fields).map((k) => [
               k,
               readField(f.elements.namedItem(prefix + k)),
             ]),
-          ),
+            ...(row.dataset.pattern
+              ? [["patternId", row.dataset.pattern]]
+              : []),
+          ]),
         );
   }
   return { html, mount, read };
@@ -1155,12 +1274,22 @@ const fields = () => ({
     capacity: int("Places par chambre ou véhicule", 1),
     currency: select("Devise", ["EUR", "MGA", "USD"]),
     price: num("Tarif net"),
+    driverPricing: select("Prix de la prestation chauffeur", [
+      "Commun historique",
+      "Distinct",
+    ]),
+    driverPrice: optionalRate("Tarif chauffeur distinct · 0 gratuit"),
+    emptyFuelIncluded: yes("Carburant à vide inclus"),
+    alreadyProtected: yes("Coût déjà protégé"),
+    ownProtection: yes("Utiliser les taux propres au contrat"),
+    ...protectionFields,
     sale: num("Prix de vente unitaire · 0 = absent"),
     periods: collection("Périodes · hors période, tarif de base", {
       from: ["Du", "date"],
       to: ["Au", "date"],
       plan: select("Pension", ["Toutes", ...boards]),
       price: num("Net unitaire"),
+      driverPrice: optionalRate("Tarif chauffeur · vide pour hériter"),
       sale: num("Vente unitaire · 0 = absente"),
       closed: yes("Fermée"),
       useExtras: yes("Suppléments de période · 0 conserve la grille"),
@@ -1260,6 +1389,10 @@ function form(
   showPrice = false,
 ) {
   const data = structuredClone(obj);
+  if (schema.ownProtection) {
+    Object.assign(data, data.protections || {});
+    if (!data.id && !data.driverPricing) data.driverPricing = "Distinct";
+  }
   if (["catalog", "clients", "suppliers"].includes(section))
     schema = {
       ...schema,
@@ -1273,6 +1406,10 @@ function form(
     };
   if (
     schema.contentPreset ||
+    (schema.filterKind &&
+      (obj.rate?.gallery?.length ||
+        obj.gallery?.length ||
+        db.catalog.some((p) => p.category === "pictures"))) ||
     schema.nights ||
     ["content", "legs"].includes(data.category)
   ) {
@@ -1295,6 +1432,18 @@ function form(
   modal.innerHTML = `<form><div class="bar"><h2>${esc(title)}</h2>${btn("close", "", "x", "ghost", "Fermer")}</div><div class="fields">${ui.html}</div>${extra}<output></output><footer>${btn("close", "Annuler")}<button class="primary">${action}</button></footer></form>`;
   const f = $("form");
   ui.mount();
+  if (schema.ownProtection) {
+    const sync = () => {
+      for (const key of rateKeys) {
+        const input = f.elements.namedItem(key);
+        input.disabled = f.elements.ownProtection.value !== "Oui";
+        input.required = !input.disabled;
+        input.placeholder = String(db.protections[key] ?? "Non défini");
+      }
+    };
+    f.elements.ownProtection.addEventListener("change", sync);
+    sync();
+  }
   if (schema.gallery && !schema.gallery[2].picture[2].length) {
     const add = f.querySelector("#moregallery");
     add.disabled = true;
@@ -1341,6 +1490,12 @@ function form(
   function values() {
     const draft = structuredClone(data);
     ui.read(f, draft);
+    if (schema.ownProtection) {
+      draft.protections = Object.fromEntries(
+        rateKeys.map((k) => [k, draft[k]]),
+      );
+      for (const k of rateKeys) delete draft[k];
+    }
     if (schema.gallery) {
       const files = [
         ...(data.gallery || []).map((x) => ({
@@ -1445,6 +1600,7 @@ function settings(fresh, prices) {
   const data = fresh
     ? {
         ...blank,
+        protections: db.protections,
         start: new Date().toLocaleDateString("sv-SE"),
         fxDate: new Date().toISOString().slice(0, 10),
         client: db.clients[0].id,
@@ -1460,6 +1616,7 @@ function settings(fresh, prices) {
       percent: num("Majoration sur ce coût (%)", 0, 1000),
     }),
     priceMode: select("Base tarifaire", ["Net", "Vente"]),
+    saleFallback: yes("Vente absente · autoriser le net majoré pour la ligne"),
     feeLines: collection("Frais complémentaires", {
       template: preset("Barème", "fees"),
       label: "Libellé",
@@ -1468,6 +1625,7 @@ function settings(fresh, prices) {
       currency,
     }),
     feePreset: preset("Barème de frais", "fees"),
+    feeReason: "Motif des frais de base",
     currency,
     updateRates: yes("Actualiser les autres cours datés"),
     exchangePreset: preset("Cours enregistré", "exchange"),
@@ -1475,10 +1633,10 @@ function settings(fresh, prices) {
     markup: num("Majoration du coût (%)", 0, 1000),
     fees: num("Frais de base"),
     feeMode: select("Frais par", ["Groupe", "Personne", "Personne / jour"]),
-    protection: num(
-      "Protection de référence (%) · sans calcul automatique",
-      0,
-      1000,
+    refreshProtection: yes("Actualiser les protections de l’agence"),
+    referenceCurrency: select(
+      "Devise de référence de la Cost Sheet",
+      currencyCodes(db),
     ),
     tax: num("Taxe (%)", 0, 100),
     guide: select("Guide", ["Sans guide", "Avec guide", "Les deux"]),
@@ -1512,6 +1670,7 @@ function settings(fresh, prices) {
       presentation: 4900,
       ...data,
       updateRates: data.updateRates ? "Oui" : "Non",
+      refreshProtection: data.refreshProtection ? "Oui" : "Non",
     },
     prices
       ? pricing
@@ -1534,11 +1693,11 @@ function settings(fresh, prices) {
           source: "Source de la demande",
           sent: yes("Devis envoyé · suivi manuel"),
           sentAt: ["Date d’envoi", "optional"],
-          displayDates: select("Display Dates", [
-            ["none", "Non précisé"],
-            "Oui",
-            "Non",
-          ]),
+          firstDay: optionalRate("Premier jour · numéro"),
+          seasonFrom: ["Validité saison du", "optional"],
+          seasonTo: ["Validité saison au", "optional"],
+          displayFrom: ["Afficher du", "optional"],
+          displayTo: ["Afficher au", "optional"],
           validUntil: ["Valide jusqu’au", "optional"],
           inquiry: yes("Demande de renseignements"),
           series: "Série",
@@ -1583,6 +1742,8 @@ function settings(fresh, prices) {
         x.language = x.customer.language || "Français";
         applyClientLayout(x, db.layouts);
       }
+      x.refreshProtection = x.refreshProtection === "Oui";
+      if (x.refreshProtection) x.protections = db.protections;
       x.updateRates = x.updateRates === "Oui";
       if (fresh || x.fxDate !== q?.fxDate || x.updateRates || !x.rates)
         x.rates = ratesAt(db.catalog, x.fxDate);
@@ -1698,6 +1859,138 @@ async function handle(action) {
   let [a, b, c] = action.split(":"),
     i = +b,
     j = +c;
+  if (a === "rooming")
+    return roomingDialog(modal, q, history(), (rooming) =>
+      change({ ...q, rooming }),
+    );
+  if (a === "linkedOptions") {
+    const available = (await api({ op: "optionList" })).filter(
+      (x) => x.code !== code,
+    );
+    const choices = available.map((x) => [
+      x.code + "/" + x.v,
+      x.reference +
+        " · V" +
+        x.v +
+        " · " +
+        x.start +
+        " · " +
+        x.people +
+        " pers.",
+    ]);
+    const f = form(
+      "Options · référence " + (q.reference || q.title),
+      q,
+      {
+        transportChoice: select("Option de transport retenue", [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+        ]),
+        optionsTitle: "Titre des options",
+        options: collection("Versions liées", {
+          key: select("Cotation et version", choices),
+          rank: int("Ordre", 1, 999),
+          title: "Titre",
+          note: "Note publique",
+          party: yes("Répartition"),
+          route: yes("Itinéraire résumé"),
+          full: yes("Itinéraire complet"),
+          hotels: yes("Hébergements"),
+          services: yes("Services"),
+          photos: yes("Photos"),
+          regions: yes("Régions"),
+          countries: yes("Pays"),
+        }),
+      },
+      (x) => {
+        if (history()) return;
+        if (
+          new Set(x.options.map((o) => o.key.split("/")[0])).size !==
+          x.options.length
+        )
+          throw Error("Devis en double.");
+        for (const link of x.options)
+          link.snapshot = available.find(
+            (s) => s.code + "/" + s.v === link.key,
+          );
+        change(x);
+      },
+      "<div id='optionPreview'></div>",
+      "Appliquer",
+    );
+    if (!choices.length) $("#moreoptions").disabled = true;
+    const preview = $("#optionPreview");
+    const show = () => {
+      const draft = {
+        ...q,
+        transportChoice: f.transportChoice.value,
+        options: [...$("#rowsoptions").children].map((row) => ({
+          snapshot: available.find(
+            (s) => s.code + "/" + s.v === row.querySelector("select").value,
+          ),
+          rank: +row.querySelector("input").value,
+        })),
+      };
+      try {
+        preview.textContent = compareOptions(draft, calculate(draft))
+          .map((x) =>
+            [
+              x.snapshot.reference,
+              x.snapshot.start,
+              x.snapshot.people + " pers.",
+              x.snapshot.total?.toLocaleString("fr-FR"),
+              x.snapshot.currency,
+              x.reason ||
+                x.diff?.toLocaleString("fr-FR", { signDisplay: "exceptZero" }),
+            ].join(" · "),
+          )
+          .join(" / ");
+      } catch (e) {
+        preview.textContent = e.message;
+      }
+    };
+    const owner = f.transportChoice.form;
+    owner.addEventListener("input", show);
+    owner.addEventListener("click", () => queueMicrotask(show));
+    if (history())
+      for (const el of owner.querySelectorAll(
+        ".fields input,.fields button,.fields select,footer .primary",
+      ))
+        el.disabled = true;
+    show();
+    return;
+  }
+  if (a === "protections") {
+    return form(
+      "Protections générales · administrateur",
+      db.protections,
+      {
+        ...protectionFields,
+        adminToken: ["Clé administrateur locale", "password"],
+      },
+      async ({ adminToken, ...values }) => {
+        await api({ op: "protections", data: values }, null, adminToken);
+        db = await api();
+        render();
+      },
+      "<p>Les trois taux sont requis. Une valeur nulle est admise.</p>",
+      "Enregistrer",
+    );
+  }
+  if (a === "confirmFees" && !history()) {
+    const r = calculate(q);
+    if (
+      r.feePending &&
+      confirm(
+        "Conserver toutes les lignes de frais affichées comme frais distincts ?",
+      )
+    )
+      change({ ...q, feeApproval: r.feeSignatures });
+    return;
+  }
   if (a === "report") {
     reportData = ["statistics", "seriesList"].includes(b)
       ? await api({ op: b })
@@ -1730,10 +2023,20 @@ async function handle(action) {
       },
     );
   if (a === "links") {
-    const source = async (key, n) => {
+    const source = async (key, n, issue) => {
       if (dirty && !confirm("Abandonner les modifications ?")) return;
       modal.close();
       openVersion((await versionsOf(key)).find((x) => x.v === n));
+      if (issue && !history())
+        await handle(
+          issue.room
+            ? "rooming"
+            : issue.i == null
+              ? "settings"
+              : "item:" + issue.i + ":" + issue.j,
+        );
+      else if (issue)
+        notify("Version en lecture seule · ouvrez un amendement.");
     };
     const show = async (id) =>
       dossierView(
@@ -1849,6 +2152,7 @@ async function handle(action) {
     const row = db.versions.find((x) => x.code === i);
     openVersion(row);
     copyFrom = { code, v };
+    q.protections = db.protections;
     code = v = undefined;
     doneOn = undefined;
     delete q.reference;
@@ -2161,7 +2465,7 @@ async function handle(action) {
     }
     const f = form(
       l ? "Modifier la prestation" : "Ajouter une prestation",
-      l || { count: 1 },
+      l ? { ...l, gallery: l.gallery ?? l.rate.gallery } : { count: 1 },
       {
         filterCountry: select("Pays", ["Toutes"]),
         filterPlace: select("Localité", ["Toutes"]),
@@ -2186,14 +2490,18 @@ async function handle(action) {
         offset: int("Décalage dans l’étape (jours)"),
         costState: select("Statut du coût", costStates),
         freeReason: "Motif interne",
-        protect: yes("P · Protection"),
-        protectionSource: select("Origine de la protection", [
-          "À confirmer",
-          "Déjà protégé",
-          "Montant confirmé",
-        ]),
-        protectionProof: "Référence du justificatif",
-        protectionAmount: num("Protection confirmée · devise du contrat"),
+        ...(q.protection || l?.protect === "Oui"
+          ? {
+              protect: yes("P · Protection historique"),
+              protectionSource: select("Origine de la protection", [
+                "À confirmer",
+                "Déjà protégé",
+                "Montant confirmé",
+              ]),
+              protectionProof: "Référence du justificatif",
+              protectionAmount: num("Protection confirmée · devise du contrat"),
+            }
+          : {}),
         beneficiary: select("Bénéficiaire", [
           "Voyageurs",
           "Chauffeur",
@@ -2218,8 +2526,50 @@ async function handle(action) {
               ]),
           ),
         ]),
-        returnMode: select("Retour à vide par véhicule", [
+        transportOption: select("Option véhicule", [
+          "Toutes",
+          "1",
+          "2",
+          "3",
+          "4",
+          "5",
+        ]),
+        ...(q.departures?.length
+          ? {
+              byDeparture: collection("Statut propre à un départ", {
+                start: select(
+                  "Départ",
+                  q.departures.map((x) => x.start),
+                ),
+                costState: select("Statut", costStates),
+                freeReason: "Motif",
+              }),
+            }
+          : {}),
+        guideSeat: yes("Compter les guides dans les places"),
+        leaderSeat: yes("Compter les accompagnateurs dans les places"),
+        overrides: collection("Dérogations véhicule", {
+          field: select("Tarif", Object.entries(vehicleFields)),
+          value: num("Montant"),
+          currency,
+          reason: "Motif / origine",
+        }),
+        beforeMode: select("Avant le circuit", [
           "Aucun",
+          "Contrat",
+          "Usuel",
+          "Forfait",
+        ]),
+        beforeDays: int("Jours avant", 0, 365),
+        beforeFixed: num("Forfait avant"),
+        beforeLegs: collection("À vide avant · tronçons", runLegs()),
+        returnLegs: collection(
+          "À vide après · tronçons prioritaires sur le trajet simple",
+          runLegs(),
+        ),
+        returnMode: select("Après le circuit", [
+          "Aucun",
+          "Usuel",
           "Contrat",
           "Forfait",
         ]),
@@ -2274,6 +2624,25 @@ async function handle(action) {
         delete x.filterKind;
         x.rate = rates.find((r) => r.id === x.id);
         if (!x.rate) throw Error("Sélectionnez un contrat disponible.");
+        if (l && x.id !== l.id) delete x.gallery;
+        else if (
+          !l?.gallery &&
+          JSON.stringify(
+            x.gallery?.map(({ picture, caption, rank }) => [
+              picture,
+              caption || "",
+              rank || 0,
+            ]) || [],
+          ) ===
+            JSON.stringify(
+              l?.rate.gallery?.map(({ picture, caption, rank }) => [
+                picture,
+                caption || "",
+                rank || 0,
+              ]) || [],
+            )
+        )
+          delete x.gallery;
         if (x.id === "live") {
           x.id = l.id;
           x.rate = db.contracts.find((r) => r.id === x.id);
@@ -2381,8 +2750,12 @@ async function handle(action) {
       }
       f.filterKind.closest("details").open = false;
       loadRate(r, setupService);
+      for (const key of ["beforeLegs", "returnLegs", "overrides"])
+        $("#rows" + key).closest("details").hidden = !isVehicle(r);
       f.returnMode.closest("details").hidden =
-        !isVehicle(r) && f.returnMode.value === "Aucun";
+        !isVehicle(r) &&
+        f.returnMode.value === "Aucun" &&
+        f.beforeMode.value === "Aucun";
       f.beneficiary.closest("details").hidden =
         r.unit !== "Personne" && f.beneficiary.value === "Voyageurs";
 

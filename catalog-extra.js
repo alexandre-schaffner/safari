@@ -244,7 +244,7 @@ export function csv(rows) {
   };
   return "\ufeff" + rows.map((row) => row.map(cell).join(";")).join("\r\n");
 }
-function reports(section, db, dir) {
+export function directoryMenu(section) {
   const menu = {
     contacts: [
       "Contacts",
@@ -302,6 +302,10 @@ function reports(section, db, dir) {
         "Téléphone",
       ],
     });
+  return menu;
+}
+function reports(section, db, dir) {
+  const menu = directoryMenu(section);
   const panel = node("details", null, "report-panel"),
     body = node("div", null, "report-body"),
     bar = node("div", null, "report-bar");
@@ -332,7 +336,7 @@ function reports(section, db, dir) {
     );
     const [name, ...head] = menu[mode.value];
     rows = directoryRows(visible, mode.value, db.contracts);
-    exportButton.disabled = !rows.length;
+    print.disabled = exportButton.disabled = !rows.length;
     exportButton.onclick = () => {
       const link = node("a");
       link.href = URL.createObjectURL(

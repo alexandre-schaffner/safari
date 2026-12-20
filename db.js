@@ -1,3 +1,5 @@
+import { resolveOptions, summaryOf } from "./trip-options.js";
+import { rateKeys } from "./pricing-rules.js";
 import {
   pictureIndex,
   resolveGallery,
@@ -37,10 +39,26 @@ export async function run(
   t,
   a,
   { op = "read", table, id, data, code, v, copyFrom } = {},
+  admin = false,
 ) {
   const query = (s, ...args) => t(s, a, ...args);
+  const agencyRates = async () =>
+    (await query("select protections from agencies where id=$1"))[0]
+      ?.protections || {};
+  function validateProtection(values) {
+    for (const key of rateKeys) number(values?.[key], 0, 1000);
+  }
+  if (op === "protections") {
+    check(admin === true, "Accès administrateur requis.");
+    validateProtection(data);
+    await query(
+      "update agencies set protections=$2::jsonb where id=$1",
+      JSON.stringify(Object.fromEntries(rateKeys.map((k) => [k, data[k]]))),
+    );
+    return true;
+  }
   if (op === "read") {
-    let out = {};
+    let out = { protections: await agencyRates() };
     for (let k of ["clients", "suppliers", "contracts"])
       out[k] = (
         await query(
@@ -113,6 +131,12 @@ export async function run(
     return query(
       "select code,v,created,data->>'client' as client,data->>'hof' as hof,data->>'validUntil' as validity,data->>'status' as status from versions where agency=$1",
     );
+  if (op === "optionList")
+    return (
+      await query(
+        "select code,v,data from versions where agency=$1 order by code desc,v desc",
+      )
+    ).map((x) => summaryOf(x.code, x.v, x.data));
   if (op === "history") {
     number(code, 1, Number.MAX_SAFE_INTEGER, true);
     return query(
@@ -262,6 +286,12 @@ export async function run(
       data.reference = c.data.ref + seq.last_quote;
     }
     data.customer = c.data;
+    data.protections =
+      v && !data.refreshProtection
+        ? previous.data.protections
+        : await agencyRates();
+    delete data.refreshProtection;
+
     const rates = ratesAt(await currencyList(), data.fxDate || data.start);
     if (!previous || data.fxDate !== previous.data.fxDate || data.updateRates)
       data.rates = rates;
@@ -277,6 +307,23 @@ export async function run(
     let ids = new Set();
     for (let s of data.stops) {
       label(s.name);
+      if (
+        s.location &&
+        s.location !== "none" &&
+        !previous?.data.stops.some(
+          (x) =>
+            x.location === s.location &&
+            x.region === s.region &&
+            x.country === s.country,
+        )
+      ) {
+        const [place] = await query(
+          "select data from catalog where agency=$1 and id=$2 and kind='places'",
+          s.location,
+        );
+        s.country = place?.data.country;
+        s.region = place?.data.region;
+      }
       if (s.gallery)
         for (const link of s.gallery) {
           const old = previous?.data.stops
@@ -304,11 +351,52 @@ export async function run(
           l.rate = r.data;
           resolveGallery(l.rate, pictures);
         }
+        if (l.gallery) {
+          const occurrence = frozen.find(
+            (o) =>
+              o.lineId === l.lineId &&
+              o.id === l.id &&
+              o.rate.rev === l.rate.rev,
+          );
+          resolveGallery(l, [
+            ...[...(occurrence?.gallery || []), ...(l.rate.gallery || [])].map(
+              (x) => ({ ...x, id: x.picture, category: "pictures" }),
+            ),
+            ...pictures,
+          ]);
+        }
+        for (const key of ["beforeLegs", "returnLegs"])
+          for (const leg of l[key] || [])
+            for (const endpoint of ["origin", "destination"]) {
+              const id = endpoint + "Id";
+              if (
+                leg[id] &&
+                leg[id] !== "none" &&
+                !old?.[key]?.some(
+                  (x) => x[id] === leg[id] && x[endpoint] === leg[endpoint],
+                )
+              )
+                await resolvePlace(query, leg, endpoint, id);
+            }
         ids.add(l.id);
       }
     }
     assignIds(data);
+    await resolveOptions(query, code, data);
+
     data.result = priceQuote(data);
+    if (data.result.feePending) {
+      delete data.feeApproval;
+      check(
+        !["Confirmed", "Delivered", "Reserved", "Envoyé", "Validé"].includes(
+          data.status,
+        ) &&
+          data.sent !== "Oui" &&
+          data.locked !== "Oui" &&
+          data.valid !== "Oui",
+        "Confirmez ou retirez les frais en double.",
+      );
+    }
     await query(
       "insert into versions(agency,code,v,data) values($1,$2,$3,$4::jsonb)",
       code,
@@ -604,6 +692,9 @@ export async function run(
   }
   if (table === "contracts") {
     await storeGallery(query, data);
+    if (data.ownProtection === "Oui") validateProtection(data.protections);
+    for (const x of [data, ...(data.periods || [])])
+      if (x.driverPrice != null) number(x.driverPrice);
     number(data.capacity, 1, 999, true);
     number(data.price);
     check(data.from <= data.to, "Période incorrecte.");
@@ -649,6 +740,7 @@ export async function init(db, a, demo) {
   await db.exec(await Bun.file("001.sql").text());
   await db.exec(await Bun.file("002.sql").text());
   await db.exec(await Bun.file("003.sql").text());
+  await db.exec(await Bun.file("004.sql").text());
   await db.tx(async (t) => {
     const created = await t(
       "insert into agencies(id) values($1) on conflict do nothing returning id",

@@ -1,3 +1,9 @@
+import {
+  selectedStops,
+  optionText,
+  compareOptions,
+  orderedPhotos,
+} from "./trip-options.js";
 import { displayRate } from "./currencies.js";
 import { validPhoto } from "./catalog-extra.js";
 import { serviceOrder, serviceTime } from "./contract-extra.js";
@@ -95,6 +101,7 @@ export function applyClientLayout(q, versions) {
   if (/^[A-Z]{3}$/.test(preferred)) q.outputCurrency = preferred;
 }
 function publicDocument(q, r, v) {
+  q = { ...q, stops: selectedStops(q) };
   const en = q.language === "Anglais";
   const local = (fr, engl) => (en ? engl : fr);
   const currency = /^[A-Z]{3}$/.test(q.outputCurrency)
@@ -166,11 +173,7 @@ function publicDocument(q, r, v) {
   const images = new Set();
   const showPhotos = layout(q).find((x) => x.key === "photos").visible;
   function photo(record) {
-    addPhoto(record);
-    for (const file of [...(record.gallery || [])].sort(
-      (a, b) => a.rank - b.rank,
-    ))
-      addPhoto(file);
+    for (const file of orderedPhotos(record)) addPhoto(file);
   }
   function addPhoto(record) {
     const src = record.photo;
@@ -349,6 +352,11 @@ function publicDocument(q, r, v) {
     );
     prices(departure, "departures");
   }
+  if (showPhotos && q.options?.length)
+    for (const option of compareOptions(q, r)) {
+      if (option.photos !== "Oui") continue;
+      for (const file of option.snapshot?.photos || []) addPhoto(file);
+    }
   const paragraphs = [{ type: "h2", text: q.title }];
   if (q.outputSequence === "Afficher" && q.reference)
     paragraphs.push({ type: "p", text: join([q.reference, v && "V" + v]) });
@@ -358,6 +366,7 @@ function publicDocument(q, r, v) {
     nodes[0].page = item.page && paragraphs.length > 1;
     paragraphs.push(...nodes);
   }
+  for (const text of optionText(q, r)) paragraphs.push({ type: "p", text });
   return paragraphs;
 }
 
@@ -372,16 +381,19 @@ function figure({ src, text, page }) {
 export function presentation(q, r, v, context) {
   if (q.outputModel === "Devis détaillé")
     return detailedQuote(
-      q,
+      { ...q, stops: selectedStops(q) },
       r,
       v,
       context,
-      layout(q).some((x) => x.key === "photos" && x.visible)
+      (layout(q).some((x) => x.key === "photos" && x.visible)
         ? publicDocument(q, r, v)
             .filter((x) => x.type === "photo")
             .map(figure)
             .join("")
-        : "",
+        : "") +
+        optionText(q, r)
+          .map((x) => "<p>" + html(x) + "</p>")
+          .join(""),
     );
   return (
     '<article class="paper">' +

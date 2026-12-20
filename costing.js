@@ -1,15 +1,10 @@
-// Use the shortest decimal representation and shift the exponent before rounding.
-export function cents(value) {
-  const [mantissa, exponent = 0] = String(Math.abs(value)).split("e");
-  return (
-    (Math.sign(value) * Math.round(Number(mantissa + "e" + (+exponent + 2)))) /
-    100
-  );
-}
+import { cents } from "./pricing-rules.js";
+export { cents };
 export const isVehicle = (r) =>
   ["Kilomètre", "Véhicule / jour"].includes(r?.unit);
 export const statuses = ["Tarif renseigné", "Gratuit", "À obtenir", "Exclu"];
 export function assignIds(q) {
+  for (const p of q.patterns || []) p.patternId ??= crypto.randomUUID();
   for (const s of q.stops)
     for (const l of s.items) l.lineId ??= crypto.randomUUID();
   return q;
@@ -45,6 +40,7 @@ export function driverAllocation(lines, warnings) {
         matches[0].vehicles !== l.driverCount)
     ) {
       const msg = "Affectation chauffeur à vérifier";
+      l.invalidDriver = true;
       l.alerts.push(msg);
       warnings.push(l.name + " · " + msg);
       for (const x of matches) x.alerts.push(msg);

@@ -30,7 +30,13 @@ const fields = {
     valid: "Valide",
     doneFrom: "Création du",
     doneTo: "Au",
-    expiryFrom: "Validité du",
+    sentFrom: "Envoi du",
+    sentTo: "Au",
+    displayFrom: "Affichage du",
+    displayTo: "Au",
+    seasonFrom: "Saison du",
+    seasonTo: "Au",
+    expiryFrom: "Expiration du",
     expiryTo: "Au",
     series: "Série commerciale",
     linkedSeries: "Série opérationnelle",
@@ -54,18 +60,15 @@ const fields = {
     country: "Pays",
   },
   suppliers: {
-    group: "Groupe / chaîne",
+    ...geography,
     kind: "Catégorie",
-    country: "Pays",
-    region: "Région",
-    place: "Localité",
   },
   contracts: {
     ...geography,
     internal: "Nom interne",
     name: "Nom public",
     exclude: "Exclure la validité",
-    supplier: "Fournisseur",
+    supplierId: "Fournisseur",
     kind: "Catégorie",
     status: "État",
     currency: "Devise",
@@ -75,6 +78,12 @@ const fields = {
 };
 const localDate = (value) => new Date(value).toLocaleDateString("sv-SE");
 const ranges = {
+  sentFrom: (r, x) => r.sentAt >= x,
+  sentTo: (r, x) => !!r.sentAt && r.sentAt <= x,
+  displayFrom: (r, x) => r.displayTo >= x,
+  displayTo: (r, x) => !!r.displayFrom && r.displayFrom <= x,
+  seasonFrom: (r, x) => r.seasonTo >= x,
+  seasonTo: (r, x) => !!r.seasonFrom && r.seasonFrom <= x,
   doneFrom: (r, x) => r.done >= x,
   doneTo: (r, x) => r.done <= x,
   expiryFrom: (r, x) => r.validUntil >= x,
@@ -129,12 +138,14 @@ export function entries(section, db) {
         placeKey: locationOf(supplier).placeKey,
         ...row,
         owner: supplier,
+        supplierId: row.supplier,
         supplier: supplier?.name,
         group: supplier?.group,
         status: row.closed === "Oui" ? "Fermé" : "Ouvert",
       };
     });
   }
+  if (section === "suppliers") return db.suppliers.map(locationOf);
   return db[section];
 }
 function node(tag, text, cls) {
@@ -165,6 +176,7 @@ export function enhanceList(section, db) {
           ...Array.from(element.querySelectorAll("span"), (e) => e.textContent),
           ...Object.keys(fields[section]).map((k) => row[k]),
           row.place,
+          row.supplier,
           row.email,
           row.phone,
           row.ref,
@@ -237,7 +249,18 @@ export function enhanceList(section, db) {
           );
       if (!values.length) continue;
       input.add(new Option("Tous", ""));
-      for (const value of values) input.add(new Option(value, value));
+      if (key === "supplierId") {
+        const suppliers = db.suppliers
+          .filter((s) => values.includes(s.id))
+          .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+        for (const s of suppliers)
+          input.add(
+            new Option(
+              [s.name, s.place, s.region].filter(Boolean).join(" · "),
+              s.id,
+            ),
+          );
+      } else for (const value of values) input.add(new Option(value, value));
       if (values.includes(previous[key])) input.value = previous[key];
     }
     inputs.set(key, input);
@@ -291,19 +314,27 @@ export function enhanceList(section, db) {
           : ""
         : el.value;
   function apply() {
-    if (section === "contracts") cascade(rows, Object.fromEntries(inputs));
+    if (["contracts", "suppliers"].includes(section))
+      cascade(rows, Object.fromEntries(inputs));
     const active = [...inputs]
       .map(([k, el]) => [k, value(k, el)])
       .filter(([, x]) => x.length);
 
     const words = terms(search.value);
-    const badRange = ["date", "start", "valid", "done", "expiry"].some(
-      (key) => {
-        const min = inputs.get(key + "From")?.value,
-          max = inputs.get(key + "To")?.value;
-        return min && max && min > max;
-      },
-    );
+    const badRange = [
+      "date",
+      "start",
+      "valid",
+      "done",
+      "expiry",
+      "season",
+      "display",
+      "sent",
+    ].some((key) => {
+      const min = inputs.get(key + "From")?.value,
+        max = inputs.get(key + "To")?.value;
+      return min && max && min > max;
+    });
     let count = 0;
     for (const { row, text, element } of items) {
       const departureMatch =

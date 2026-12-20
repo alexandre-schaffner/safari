@@ -1,3 +1,4 @@
+import { selectedStops, roomIssues, roomPlan } from "./trip-options.js";
 import { check, date } from "./calc.js";
 import { partyFor } from "./quote-extra.js";
 import { priceQuote } from "./scenarios.js";
@@ -30,16 +31,66 @@ export function departure(q, start) {
   check(p || start === q.start, "Départ inconnu.");
   const trip = {
     ...q,
+    stops: selectedStops(q, start),
+    rooming: q.rooming?.[start] ? { [start]: q.rooming[start] } : {},
     ...(p ? partyFor(q, p) : {}),
     start,
     until: "",
-    expectedEnd: "",
+    expectedEnd: p ? p.expectedEnd : q.expectedEnd,
     patterns: [],
     departures: [],
   };
   trip.result = priceQuote(trip);
   trip.end = date(start, trip.result.days);
   return trip;
+}
+export function opsProblems(trip) {
+  const issues = [];
+  if (trip.rooming?.[trip.start])
+    for (const message of roomIssues(
+      roomPlan(trip, trip.start),
+      trip.rooming[trip.start],
+    ))
+      issues.push({ room: true, message: trip.start + " · " + message });
+
+  let n = 0;
+  trip.stops.forEach((s, i) =>
+    s.items.forEach((item, j) => {
+      const line = trip.result.lines[n++];
+      const reasons = line.alerts.filter((x) => x.includes("provisoire"));
+      if (line.shortage)
+        reasons.push(
+          "Capacité insuffisante · " + line.occupied + " places demandées",
+        );
+      if (line.invalidDriver) reasons.push("Affectation chauffeur à vérifier");
+      if (reasons.length)
+        issues.push({
+          i,
+          j,
+          message: [line.start, line.name, item.lineId, ...reasons]
+            .filter(Boolean)
+            .join(" · "),
+        });
+    }),
+  );
+  if (trip.expectedEnd && trip.expectedEnd !== trip.end)
+    issues.push({
+      message:
+        trip.start +
+        " · Retour prévu " +
+        trip.expectedEnd +
+        " au lieu de " +
+        trip.end,
+    });
+  if (
+    trip.result.provisional &&
+    !issues.some((x) => x.message.includes("provisoire"))
+  )
+    issues.push({
+      message:
+        trip.start + " · Prix provisoire · " + trip.result.warnings.join(" / "),
+    });
+  return issues;
 }
 export async function linkDeparture(query, op, code, v, { start, series }) {
   const [row] = await query(
@@ -77,7 +128,12 @@ export async function linkDeparture(query, op, code, v, { start, series }) {
     "Confirmez cette version avant le transfert.",
   );
   const trip = departure(q, start);
-  check(!trip.result.provisional, "Le prix de ce départ est provisoire.");
+  const problems = opsProblems(trip);
+  check(!problems.length, problems.map((x) => x.message).join(" / "));
+  trip.stops = selectedStops(q, start, true);
+  delete trip.optionsTitle;
+  delete trip.options;
+  trip.result = priceQuote(trip);
   const dossier = crypto.randomUUID();
   trip.suppliers = (
     await query(

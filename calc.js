@@ -1,3 +1,13 @@
+import {
+  D,
+  mul,
+  sum,
+  converted,
+  feeDecision,
+  vehicleRate,
+  emptyRuns,
+  protectedCost,
+} from "./pricing-rules.js";
 import { cents, driverAllocation, splitCosts, statuses } from "./costing.js";
 export { cents } from "./costing.js";
 import { groupedRate, releaseDays, serviceTime } from "./contract-extra.js";
@@ -17,6 +27,16 @@ export function number(x, min = 0, max = 1e10, integer = false) {
 }
 
 export function calculate(q) {
+  for (const [a, b] of [
+    ["seasonFrom", "seasonTo"],
+    ["displayFrom", "displayTo"],
+  ]) {
+    check(
+      (!q[a] && !q[b]) || (q[a] && q[b] && q[a] <= q[b]),
+      "Indiquez les deux bornes dans l’ordre ou laissez-les vides.",
+    );
+  }
+  if (q.firstDay != null) number(q.firstDay, 0, 999, true);
   check(
     !q.until || q.until >= q.start,
     "La fin de plage doit suivre le départ.",
@@ -66,8 +86,12 @@ export function calculate(q) {
     check(s.km != null, "Distance absente · renseignez les km ou zéro.");
     number(s.km);
     number(s.extra);
-    for (const l of s.items) {
-      let r = l.rate;
+    for (const item of s.items) {
+      const l =
+        item.overrides?.length && item.costState !== "Exclu"
+          ? { ...item, rate: vehicleRate(item) }
+          : item;
+      const r = l.rate;
       const state = l.costState || statuses[0];
       check(statuses.includes(state), "Statut tarifaire inconnu.");
       const inactive = state !== statuses[0];
@@ -103,8 +127,7 @@ export function calculate(q) {
       const capacity = room?.capacity ?? r.capacity;
       if (
         !inactive &&
-        l.returnMode &&
-        l.returnMode !== "Aucun" &&
+        [l.returnMode, l.beforeMode].some((m) => m && m !== "Aucun") &&
         (!["Kilomètre", "Véhicule / jour"].includes(r.unit) ||
           l.manual === "Oui")
       )
@@ -113,16 +136,31 @@ export function calculate(q) {
         );
       const vehicle = ["Kilomètre", "Véhicule / jour"].includes(r.unit);
       if (vehicle || r.unit === "Chambre") number(r.capacity, 1, 999, true);
-      const vehicleCount = vehicle
-        ? number(l.vehicles ?? 0, 0, 999, true) ||
-          Math.ceil(people / r.capacity)
-        : 0;
+      const occupied =
+        people +
+        (l.guideSeat === "Oui" ? q.localGuides || 1 : 0) +
+        (l.leaderSeat === "Oui" ? q.leaders || 1 : 0);
+      const vehicleCount =
+        vehicle && state !== "Exclu"
+          ? number(l.vehicles ?? 0, 0, 999, true) ||
+            Math.ceil(occupied / r.capacity)
+          : 0;
       if ((r.unit === "Chambre" || room) && rooms.largest > capacity)
         warnings.push(
           r.name + " · occupation supérieure à la capacité de chambre",
         );
-      if (vehicle && l.vehicles && l.vehicles * r.capacity < people)
-        warnings.push(r.name + " · capacité insuffisante");
+      const shortage =
+        vehicleCount > 0 && vehicleCount * l.count * r.capacity < occupied;
+      if (shortage)
+        warnings.push(
+          serviceDate +
+            " · " +
+            r.name +
+            " · capacité insuffisante · " +
+            occupied +
+            " / " +
+            vehicleCount * l.count * r.capacity,
+        );
       const span = number(l.span || 1, 1, q.stops.length - i, true);
       const route = q.stops.slice(i, i + span);
       const vehicleDays =
@@ -133,6 +171,22 @@ export function calculate(q) {
           ? Math.max(nights, 1)
           : 1;
       const extraKm = vehicle && !inactive ? vehicleExtras(l, billableDays) : 0;
+      const distance = vehicleCount
+        ? mul(
+            vehicleCount,
+            sum(
+              extraKm,
+              ...route.map((s) => sum(number(s.km), number(s.extra))),
+            ),
+          )
+        : 0;
+      const loadedKm = mul(distance, l.count);
+      const transport = {
+        vehicles: vehicleCount * l.count,
+        occupied,
+        shortage,
+        loadedKm,
+      };
       if (inactive) {
         const alerts =
           state === "À obtenir" ? ["Prix manquant · total provisoire"] : [];
@@ -141,6 +195,7 @@ export function calculate(q) {
           i,
           lineId: l.lineId,
           costState: state,
+          ...transport,
           start: serviceDate,
           end: date(serviceDate, billableDays - 1),
           alerts,
@@ -158,8 +213,15 @@ export function calculate(q) {
         });
         continue;
       }
+      const driverPeriod =
+        driverCount &&
+        applicablePeriod(r, l.plan, purchaseDate(q, l, serviceDate));
+      const driverPrice = driverPeriod?.driverPrice ?? r.driverPrice;
+      const separate =
+        driverCount && (driverPrice != null || r.driverPricing === "Distinct");
       const pax = driverCount
-        ? (l.beneficiary === "Mixte" ? people : 0) + driverCount
+        ? (l.beneficiary === "Mixte" ? people : 0) +
+          (separate ? 0 : driverCount)
         : r.kind === "Parc" && r.unit === "Personne" && l.paxBilled
           ? number(l.paxBilled, 1, people, true)
           : people;
@@ -169,9 +231,7 @@ export function calculate(q) {
           : r.unit === "Chambre"
             ? (rooms.count || Math.ceil(rooms.required / capacity)) * nights
             : r.unit === "Kilomètre"
-              ? vehicleCount *
-                (extraKm +
-                  route.reduce((a, x) => a + number(x.km) + number(x.extra), 0))
+              ? distance
               : r.unit === "Véhicule / jour"
                 ? vehicleCount * vehicleDays
                 : r.unit === "Personne"
@@ -181,11 +241,13 @@ export function calculate(q) {
                     : r.unit === "Jour"
                       ? Math.max(1, nights)
                       : 1;
-      const qty = units * number(l.count, 1, 999, true);
+      const qty = mul(units, number(l.count, 1, 999, true));
       const {
         price,
-        raw: unprotected,
-        guideRaw,
+        raw: passengerRaw,
+        emptyKm = 0,
+        guideRaw: guideSource,
+        dailyCosts,
         notes,
         alerts,
         leaderRaw = 0,
@@ -259,65 +321,87 @@ export function calculate(q) {
             .join(" · "),
         );
       }
-      const protection =
-        l.protect === "Oui" &&
-        q.protection &&
-        l.protectionSource === "Montant confirmé" &&
-        l.protectionProof?.trim()
-          ? number(l.protectionAmount)
-          : 0;
-      if (l.protect === "Oui") {
-        if (
-          q.protection &&
-          l.protectionSource !== "Déjà protégé" &&
-          (!protection || !l.protectionProof?.trim())
-        )
-          alerts.push("Protection à confirmer · total provisoire");
+      let driverRaw = 0;
+      if (separate) {
+        if (driverPrice == null)
+          alerts.push("Tarif chauffeur absent · total provisoire");
+        else driverRaw = mul(number(driverPrice), driverCount, l.count);
         notes.push(
-          "P · " +
-            (l.protectionSource || "Sans règle") +
+          "Chauffeur · " +
+            (driverPeriod?.driverPrice != null ? "période" : "contrat") +
             " · " +
-            protection +
+            driverCount * l.count +
+            " × " +
+            (driverPrice ?? "absent") +
             " " +
-            r.currency +
-            " · " +
-            (l.protectionProof || ""),
+            r.currency,
         );
-      }
-      const raw = unprotected + protection;
+      } else if (driverCount) notes.push("Chauffeur · tarif commun historique");
+      const unprotected = sum(passengerRaw, driverRaw);
+      const protect = (amount, key) =>
+        dailyCosts
+          ? sum(
+              ...dailyCosts.map((x) =>
+                protectedCost(q, l, x.day, x[key], notes, alerts),
+              ),
+            )
+          : protectedCost(q, l, serviceDate, amount, notes, alerts);
+      const protection = protect(unprotected, "raw");
+      const guideRaw =
+        guideSource && automaticProtection(q, l)
+          ? sum(guideSource, protect(guideSource, "guide"))
+          : guideSource;
+      const raw = sum(unprotected, protection);
       if (!raw && qty && !l.freeReason?.trim())
         alerts.push("Tarif nul à qualifier · total provisoire");
       for (const alert of alerts) warnings.push(r.name + " · " + alert);
       const fx = divisor(r.currency, q.fx, q.usdFx, q.rates);
-      let sale;
+      const baseTotal = converted(number(raw), fx);
+      const guideExtra = converted(number(guideRaw), fx);
+      const specific = l.customMarkup === "Oui";
+      let sale,
+        saleSource = "Net";
       if (selling && !(r.kind === "Guide" && q.guide === "Sans guide")) {
-        const sold = resolveRate(
-          q,
-          l,
-          nights,
-          people,
-          qty,
-          serviceDate,
-          billableDays,
-          route,
-          vehicleCount,
-          "Vente",
-        );
-        sale = cents(number(sold.raw) / fx);
-        if (r.kind !== "Guide") saleBase += sale;
-        saleGuided += sale + cents(number(sold.guideRaw) / fx);
-        notes.push("Vente · " + sale + " €");
+        let sold;
+        if (!specific) {
+          try {
+            sold = resolveRate(
+              q,
+              l,
+              nights,
+              people,
+              qty,
+              serviceDate,
+              billableDays,
+              route,
+              vehicleCount,
+              "Vente",
+            );
+          } catch (error) {
+            if (
+              q.saleFallback !== "Oui" ||
+              !error.message.startsWith("Prix de vente absent")
+            )
+              throw error;
+          }
+        }
+        let guideSale;
+        if (sold) {
+          saleSource = "Vente contractuelle";
+          sale = converted(sum(number(sold.raw), driverRaw), fx);
+          guideSale = converted(number(sold.guideRaw), fx);
+        } else {
+          const pct = specific ? number(l.lineMarkup, 0, 1000) : q.markup;
+          saleSource = (specific ? "M" : "Net de substitution · ") + pct + " %";
+          sale = cents(mul(baseTotal, sum(100, pct), 0.01));
+          guideSale = cents(mul(guideExtra, sum(100, pct), 0.01));
+        }
+        if (r.kind !== "Guide") saleBase = sum(saleBase, sale);
+        saleGuided = sum(saleGuided, sale, guideSale);
+        notes.push(saleSource + " · " + sale + " €");
       }
       if (q.until && q.until !== q.start && r.periods?.length)
         warnings.push(r.name + " · vérifier les périodes pour chaque départ");
-      const baseTotal = cents(number(raw) / fx);
-      const guideExtra = cents(number(guideRaw) / fx);
-      // Corrections replace only the rate on the identified net component.
-      const specific = l.customMarkup === "Oui";
-      check(
-        !selling || !specific,
-        "Utilisez les tarifs nets pour une majoration par prestation.",
-      );
       const adjustment = (amount, target) => {
         if (!amount || (!specific && !roleRates.has(target))) return 0;
         const percent = specific
@@ -331,12 +415,15 @@ export function calculate(q) {
             amount +
             " €",
         );
-        return (amount * (percent - q.markup)) / 100;
+        return mul(amount, sum(percent, -q.markup), 0.01);
       };
       if (specific || r.kind === "Guide") {
         if (r.kind === "Guide")
-          guideCorrection += adjustment(baseTotal, "Guide");
-        else correction += adjustment(baseTotal);
+          guideCorrection = sum(
+            guideCorrection,
+            adjustment(baseTotal, "Guide"),
+          );
+        else correction = sum(correction, adjustment(baseTotal));
       } else if (
         roleRates.size &&
         r.kind === "Hébergement" &&
@@ -346,11 +433,13 @@ export function calculate(q) {
           l.manual !== "Oui",
           "Coût manuel sans ventilation · choisissez une majoration de prestation.",
         );
-        correction +=
-          adjustment(cents(leaderRaw / fx), "Accompagnateur") +
-          adjustment(cents(singleRaw / fx), "Single voyageur");
+        correction = sum(
+          correction,
+          adjustment(converted(leaderRaw, fx), "Accompagnateur"),
+          adjustment(converted(singleRaw, fx), "Single voyageur"),
+        );
       }
-      guideCorrection += adjustment(guideExtra, "Guide");
+      guideCorrection = sum(guideCorrection, adjustment(guideExtra, "Guide"));
       const total = cents(
         baseTotal + (q.guide === "Avec guide" ? guideExtra : 0),
       );
@@ -367,7 +456,8 @@ export function calculate(q) {
         warnings.push(
           r.name + " · vérifier les suppléments pour chaque départ",
         );
-      if (!qty && !raw) warnings.push(r.name + " à quantité nulle");
+      if (!qty && !raw && !driverCount)
+        warnings.push(r.name + " à quantité nulle");
       if (
         r.kind === "Guide" ||
         guideExtra ||
@@ -386,21 +476,26 @@ export function calculate(q) {
         costState: state,
         driverCount,
         vehicleId: l.vehicleId === "auto" ? "" : l.vehicleId,
-        driverAmount: driverCount ? cents((baseTotal * driverCount) / pax) : 0,
+        driverRaw,
+        driverAmount: driverCount
+          ? separate
+            ? unprotected
+              ? cents(new D(driverRaw).times(raw).div(unprotected).div(fx))
+              : 0
+            : cents(new D(baseTotal).times(driverCount).div(pax))
+          : 0,
         protection,
         unprotected,
+        sale,
+        saleSource,
         fx,
         markup: specific ? l.lineMarkup : q.markup,
         start: serviceDate,
         end: date(serviceDate, billableDays - 1),
         alerts: [...alerts],
-        vehicles: vehicleCount * l.count,
-        vehicleKm:
-          vehicleCount *
-          l.count *
-          (extraKm +
-            (l.emptyDistance || 0) +
-            route.reduce((a, s) => a + s.km + s.extra, 0)),
+        ...transport,
+        emptyKm,
+        vehicleKm: sum(loadedKm, emptyKm),
         notes,
         raw,
         guideRaw,
@@ -417,26 +512,33 @@ export function calculate(q) {
   });
   driverAllocation(lines, warnings);
   const fees = cents(
-    feeTotal(q, people, days, q.fx, q.usdFx, q.rates) +
-      (q.feeLines || []).reduce(
-        (a, x) => a + feeTotal(x, people, days, q.fx, q.usdFx, q.rates),
-        0,
-      ),
+    [q, ...(q.feeLines || [])].reduce(
+      (a, x) => a.plus(feeDecimal(x, people, days, q.fx, q.usdFx, q.rates)),
+      new D(0),
+    ),
   );
+  const decision = feeDecision(q, people, days);
+  if (decision.pending)
+    warnings.push("Doublon possible de frais · total provisoire");
   if (q.guide !== "Sans guide" && !guideQuoted)
     warnings.push("Ajoutez un tarif guide pour chiffrer cette option.");
   const offer = (x, delta) => {
     const net = cents(x),
-      margin = cents((net * q.markup) / 100 + delta),
-      tax = cents((margin * number(q.tax ?? 0, 0, 100)) / 100),
+      margin = cents(new D(net).times(q.markup).div(100).plus(delta)),
+      tax = cents(mul(margin, number(q.tax ?? 0, 0, 100), 0.01)),
       sale = cents(net + margin + fees + tax);
     check(Number.isSafeInteger(Math.round(sale * 100)));
-    return { fees, tax, net, margin, sale, pp: cents(sale / people) };
+    return { fees, tax, net, margin, sale, pp: converted(sale, people) };
   };
   return {
     people,
     days,
     lines,
+    duplicateFees: decision.duplicates.some(Boolean),
+    feePending: decision.pending,
+    feeSignatures: decision.duplicates.some(Boolean)
+      ? [decision.signature]
+      : [],
     sections: splitCosts(lines, q.guide === "Avec guide"),
     provisional: warnings.some((w) => w.includes("provisoire")),
     warnings,
@@ -444,7 +546,7 @@ export function calculate(q) {
       ? { saleBase: cents(saleBase), saleGuided: cents(saleGuided) }
       : {}),
     base: offer(cost, correction),
-    guided: offer(cost + guide, correction + guideCorrection),
+    guided: offer(sum(cost, guide), sum(correction, guideCorrection)),
   };
 }
 
@@ -670,7 +772,7 @@ export function lodging(
     "Choisissez une seule gratuité voyageur, contrat ou devis.",
   );
   const free = contract || freePlaces(q, "Voyageur", full);
-  let amount = price * (full - free);
+  let amount = mul(price, full - free);
   for (const [key, beds] of [
     ["triple", 3],
     ["quad", 4],
@@ -687,22 +789,23 @@ export function lodging(
       !free && !q.minors?.some((x) => x.sharing === "Chambre propre"),
       "Précisez le coût manuel pour combiner occupation spéciale et gratuité ou chambre enfant.",
     );
-    amount += q[key] * beds * (number(value) - price);
+    amount = sum(amount, mul(q[key], beds, sum(number(value), -price)));
     detail.push(q[key] + " × " + beds + " pers. · " + value);
   }
   if (free) detail.push(free + " gratuité(s) voyageur hors suppléments");
-  for (const x of q.minors || []) amount += childPrice(x, q, r, price, detail);
+  for (const x of q.minors || [])
+    amount = sum(amount, childPrice(x, q, r, price, detail));
   const single = number(grid?.singleRate ?? r.singleRate ?? 0);
   if (q.single) {
     if (!single) alerts.push("supplément single à vérifier");
-    amount += q.single * single;
+    amount = sum(amount, mul(q.single, single));
     detail.push(q.single + " suppl. single · " + single);
   }
   const drivers = number(l.drivers ?? 0, 0, 999, true);
   if (drivers) {
     const rate = number(grid?.driver ?? r.driver ?? 0);
     if (!rate) alerts.push("tarif chauffeur à vérifier");
-    amount += drivers * rate;
+    amount = sum(amount, mul(drivers, rate));
     detail.push(drivers + " chauffeur(s) · " + rate);
   }
   function staff(target, n, contractRate, withSingle) {
@@ -713,8 +816,10 @@ export function lodging(
       withSingle === "Oui" && (target === "Accompagnateur" || !contractRate);
     if (singleExtra && !single && n > free)
       alerts.push("supplément single " + target + " à vérifier");
-    const rate =
-      (number(contractRate ?? 0) || price) + (singleExtra ? single : 0);
+    const rate = sum(
+      number(contractRate ?? 0) || price,
+      singleExtra ? single : 0,
+    );
     detail.push(
       target +
         " · " +
@@ -723,7 +828,7 @@ export function lodging(
         rate +
         (free ? " · " + free + " offert(s)" : ""),
     );
-    return (n - free) * rate;
+    return mul(n - free, rate);
   }
   const leader = staff(
     "Accompagnateur",
@@ -731,7 +836,7 @@ export function lodging(
     grid?.leader ?? r.leader,
     q.leaderSingle,
   );
-  amount += leader;
+  amount = sum(amount, leader);
   const guide = staff(
     "Guide",
     q.localGuides ?? 0,
@@ -740,10 +845,10 @@ export function lodging(
   );
   return {
     price,
-    amount: amount * nights,
-    leader: leader * nights,
-    single: (q.single || 0) * single * nights,
-    guide: guide * nights,
+    amount: mul(amount, nights),
+    leader: mul(leader, nights),
+    single: mul(q.single || 0, single, nights),
+    guide: mul(guide, nights),
     detail,
     alerts,
   };
@@ -803,10 +908,10 @@ function kilometresByDay(route, l, billableDays) {
       i < billableDays || !(s.km + s.extra),
       "Durée véhicule trop courte pour les trajets sélectionnés.",
     );
-    if (i < billableDays) km[i] = s.km + s.extra;
+    if (i < billableDays) km[i] = sum(s.km, s.extra);
     i += Math.max(1, s.nights);
   }
-  for (const d of l.daily || []) km[d.day - 1] += d.km || 0;
+  for (const d of l.daily || []) km[d.day - 1] = sum(km[d.day - 1], d.km || 0);
   return km;
 }
 
@@ -838,65 +943,45 @@ function resolveRate(
   if (!vehicleCount || l.manual === "Oui") return result;
   const multiplier = vehicleCount * l.count;
   if (r.driverMode === "Chauffeur en supplément" && l.includeDriver === "Oui") {
-    const value = number(r.driverDaily, 0.0001) * billableDays * multiplier;
-    result.raw += value;
+    const value = mul(number(r.driverDaily), billableDays, multiplier);
+    result.raw = sum(result.raw, value);
+    for (const row of result.dailyCosts || [])
+      row.raw = sum(row.raw, mul(r.driverDaily, multiplier));
     result.notes.push("Chauffeur · " + cents(value));
   }
-  if (l.returnMode && l.returnMode !== "Aucun") {
-    check(!l.emptyDistance, "Choisissez un seul mode de retour à vide.");
-    const fixed = l.returnMode === "Forfait";
-    const valid =
-      l.returnOrigin?.trim() &&
-      l.returnDestination?.trim() &&
-      l.returnDays > 0 &&
-      l.returnKm != null &&
-      (fixed ? l.returnFixed > 0 : r.returnDay || r.returnDriver || r.emptyKm);
-    if (!valid)
-      result.alerts.push("Retour à vide incomplet · total provisoire");
-    else {
-      const days = number(l.returnDays, 1, 365, true),
-        km = number(l.returnKm);
-      const subtotal = fixed
-        ? number(l.returnFixed)
-        : days * (number(r.returnDay || 0) + number(r.returnDriver || 0)) +
-          km * number(r.emptyKm || 0);
-      result.raw += subtotal * multiplier;
-      result.notes.push(
-        "Retour à vide · " +
-          l.returnOrigin +
-          " → " +
-          l.returnDestination +
-          " · " +
-          days +
-          " j · " +
-          km +
-          " km · " +
-          (fixed
-            ? "forfait"
-            : r.name +
-              " · jour " +
-              (r.returnDay || 0) +
-              " + chauffeur " +
-              (r.returnDriver || 0) +
-              " · km " +
-              (r.emptyKm || 0)) +
-          " · " +
-          cents(subtotal * multiplier),
-      );
-    }
-  } else if (l.emptyDistance && r.emptyKm > 0) {
-    const value =
-      number(r.emptyKm) * number(l.emptyDistance, 0, 100000, true) * multiplier;
-    result.raw += value;
-    result.notes.push(l.emptyDistance + " km à vide · " + cents(value));
-    if (l.addFuel === "Oui") {
-      const fuel =
-        (l.emptyDistance * multiplier * r.fuelPer100 * r.fuelPrice) / 100;
-      result.raw += fuel;
-      result.notes.push("Carburant à vide · " + cents(fuel));
-    }
-  }
+  const empty = emptyRuns(l, r, multiplier);
+  result.emptyKm = empty.km;
+  result.raw = sum(result.raw, empty.amount);
+  if (result.dailyCosts)
+    result.dailyCosts[0].raw = sum(result.dailyCosts[0].raw, empty.amount);
+  result.notes.push(
+    ...empty.notes,
+    ...(l.overrides || []).map(
+      (x) =>
+        "Dérogation · " +
+        x.field +
+        " · " +
+        x.value +
+        " " +
+        x.currency +
+        " · " +
+        x.reason,
+    ),
+  );
+  result.alerts.push(...empty.alerts);
   return result;
+}
+function automaticProtection(q, l) {
+  return (
+    l.manual !== "Oui" &&
+    (q.protections || l.rate.ownProtection === "Oui") &&
+    l.protectionSource !== "Déjà protégé" &&
+    l.rate.alreadyProtected !== "Oui" &&
+    !(l.protect === "Oui" && l.protectionSource === "Montant confirmé")
+  );
+}
+function purchaseDate(q, l, day) {
+  return automaticProtection(q, l) && day > l.rate.to ? l.rate.to : day;
 }
 function resolveBase(
   q,
@@ -928,7 +1013,23 @@ function resolveBase(
       r.unit === "Véhicule / jour" && r.kmRate != null,
       "Renseignez le tarif kilométrique mixte.",
     );
-  if (!mixed && !r.periods?.length && !minimum && !fuel && !selling)
+  const last = date(serviceDate, billableDays - 1);
+  const dailyCosts =
+    !selling &&
+    automaticProtection(q, l) &&
+    last > r.to &&
+    billableDays > 1 &&
+    (serviceDate <= r.to || last.slice(0, 4) !== serviceDate.slice(0, 4))
+      ? []
+      : undefined;
+  if (
+    !dailyCosts &&
+    !mixed &&
+    !r.periods?.length &&
+    !minimum &&
+    !fuel &&
+    !selling
+  )
     return unitRate(q, l, nights, people, qty, serviceDate, billableDays);
   const plan = l.plan || r.board;
   const hotel = r.unit === "Personne / nuit" && r.kind === "Hébergement";
@@ -946,7 +1047,11 @@ function resolveBase(
     fuelCost = 0;
   for (let index = 0; index < billableDays; index++) {
     const day = date(serviceDate, index);
-    const period = applicablePeriod(r, plan, day);
+    const period = applicablePeriod(
+      r,
+      plan,
+      selling ? day : purchaseDate(q, l, day),
+    );
     if (manual) continue;
     const sales = period ? period.sale : grid ? grid.sale : r.sale;
     if (selling)
@@ -956,7 +1061,7 @@ function resolveBase(
     );
     const dayQty =
       r.unit === "Kilomètre"
-        ? mileage[index] * vehicleCount * l.count
+        ? mul(mileage[index], vehicleCount, l.count)
         : qty / billableDays;
     const daily = (l.daily || [])
       .filter((x) => x.day === index + 1)
@@ -982,9 +1087,9 @@ function resolveBase(
     if (mixed && !selling) {
       const km = mileage[index],
         count = vehicleCount * l.count;
-      const distance = km * number(r.kmRate) * count;
-      result.beforeExtras += distance;
-      result.raw += distance;
+      const distance = mul(km, number(r.kmRate), count);
+      result.beforeExtras = sum(result.beforeExtras, distance);
+      result.raw = sum(result.raw, distance);
       const driver =
         r.driverMode === "Chauffeur en supplément" && l.includeDriver === "Oui"
           ? r.driverDaily
@@ -1009,21 +1114,29 @@ function resolveBase(
     }
     const floor = Math.max(
       0,
-      minimum * vehicleCount * l.count - result.beforeExtras,
+      sum(mul(minimum, vehicleCount, l.count), -result.beforeExtras),
     );
-    added += floor;
-    raw += result.raw + floor;
-    guideRaw += result.guideRaw;
-    leaderRaw += result.leaderRaw;
-    singleRaw += result.singleRaw;
-    if (fuel)
-      fuelCost +=
-        (mileage[index] *
-          vehicleCount *
-          l.count *
-          number(r.fuelPer100) *
-          number(r.fuelPrice)) /
-        100;
+    added = sum(added, floor);
+    raw = sum(raw, result.raw, floor);
+    guideRaw = sum(guideRaw, result.guideRaw);
+    leaderRaw = sum(leaderRaw, result.leaderRaw);
+    singleRaw = sum(singleRaw, result.singleRaw);
+    const dayFuel = fuel
+      ? mul(
+          mileage[index],
+          vehicleCount,
+          l.count,
+          number(r.fuelPer100),
+          number(r.fuelPrice),
+          0.01,
+        )
+      : 0;
+    fuelCost = sum(fuelCost, dayFuel);
+    dailyCosts?.push({
+      day,
+      raw: sum(result.raw, floor, dayFuel),
+      guide: result.guideRaw,
+    });
   }
   if (manual)
     return unitRate(q, l, nights, people, qty, serviceDate, billableDays);
@@ -1032,7 +1145,8 @@ function resolveBase(
   if (added) notes.add("Complément minimum · " + cents(added));
   if (fuel) notes.add("Carburant · " + cents(fuelCost));
   return {
-    raw: raw + fuelCost,
+    raw: sum(raw, fuelCost),
+    dailyCosts,
     leaderRaw,
     singleRaw,
     price,
@@ -1095,8 +1209,8 @@ function unitRate(
     ? lodging(q, l, pricedNights, people, fixed ?? override, period, selling)
     : null;
   const price = number(info?.price ?? fixed ?? override ?? r.price);
-  let raw = info ? info.amount * l.count : qty * price;
-  const guideRaw = info ? info.guide * l.count : 0;
+  let raw = info ? mul(info.amount, l.count) : mul(qty, price);
+  const guideRaw = info ? mul(info.guide, l.count) : 0;
   const notes = info?.detail || [];
   const alerts = info?.alerts || [];
   if (tier) {
@@ -1105,8 +1219,9 @@ function unitRate(
       "Type de palier inconnu.",
     );
     if (tier.method === "Réduction %")
-      raw *= 1 - number(tier.value, 0, 100) / 100;
-    if (tier.method === "Remise unitaire") raw -= qty * number(tier.value);
+      raw = mul(raw, sum(100, -number(tier.value, 0, 100)), 0.01);
+    if (tier.method === "Remise unitaire")
+      raw = sum(raw, -mul(qty, number(tier.value)));
     number(raw);
     notes.push("Palier · " + tier.method + " " + tier.value);
     if (tier.note) notes.push(tier.note);
@@ -1124,14 +1239,16 @@ function unitRate(
       check(!tier, "Séparez les journées spéciales du palier de groupe.");
       const rate = r[keys[d.usage]];
       check(rate > 0, "Tarif " + d.usage + " manquant pour le jour " + d.day);
-      raw += (number(rate) - price) * (qty / billableDays);
+      raw = sum(raw, mul(sum(number(rate), -price), qty / billableDays));
       notes.push("J" + d.day + " · " + d.usage + " · " + rate);
     }
   }
-  const roleFactor =
-    l.count * (tier?.method === "Réduction %" ? 1 - tier.value / 100 : 1);
-  const leaderRaw = (info?.leader || 0) * roleFactor,
-    singleRaw = (info?.single || 0) * roleFactor;
+  const roleFactor = mul(
+    l.count,
+    tier?.method === "Réduction %" ? mul(sum(100, -tier.value), 0.01) : 1,
+  );
+  const leaderRaw = mul(info?.leader || 0, roleFactor),
+    singleRaw = mul(info?.single || 0, roleFactor);
   if (
     tier?.method === "Remise unitaire" &&
     l.customMarkup !== "Oui" &&
@@ -1168,7 +1285,7 @@ function unitRate(
       Bébé: infants,
     }[x.basis];
     if (!quantity) continue;
-    raw += number(x.value) * l.count * quantity;
+    raw = sum(raw, mul(number(x.value), l.count, quantity));
     notes.push(x.when + " · " + x.value + " / " + x.basis);
   }
   return {
@@ -1183,15 +1300,17 @@ function unitRate(
   };
 }
 
-export const feeTotal = (f, people, days, fx, usdFx, rates) =>
-  (number(f.fees) *
-    (f.feeMode === "Personne / jour"
-      ? people * (days + 1)
-      : f.feeMode === "Personne"
-        ? people
-        : 1)) /
-  divisor(f.currency, fx, usdFx, rates);
-
+const feeDecimal = (f, people, days, fx, usdFx, rates) =>
+  new D(number(f.fees))
+    .times(
+      f.feeMode === "Personne / jour"
+        ? people * (days + 1)
+        : f.feeMode === "Personne"
+          ? people
+          : 1,
+    )
+    .div(divisor(f.currency, fx, usdFx, rates));
+export const feeTotal = (...args) => feeDecimal(...args).toNumber();
 function vehicleExtras(l, days) {
   let km = 0;
   const seen = new Set();
@@ -1206,7 +1325,7 @@ function vehicleExtras(l, days) {
       !d.usage || d.usage === "Standard" || l.rate.unit === "Véhicule / jour",
       "Cet usage nécessite un contrat par véhicule et par jour.",
     );
-    km += number(d.km ?? 0);
+    km = sum(km, number(d.km ?? 0));
   }
   return km;
 }

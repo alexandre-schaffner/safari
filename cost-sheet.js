@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+import { displayRate } from "./currencies.js";
 import { date } from "./calc.js";
 import { partyFor } from "./quote-extra.js";
 const show = (x) =>
@@ -30,14 +32,16 @@ export function costSheet(
       q.stops.reduce((a, s) => a + s.nights, 0),
     );
   const currency = q.outputCurrency || "EUR";
+  const reference = q.referenceCurrency || "EUR";
+  const refRate = displayRate({ ...q, outputCurrency: reference });
   const targetRate =
-    currency === "EUR"
-      ? 1
-      : currency === "USD"
-        ? q.usdPresentation
-        : currency === "MGA"
-          ? q.presentation
-          : q.rates?.[currency]?.presentation;
+    refRate && displayRate(q)
+      ? new Decimal(displayRate(q))
+          .div(refRate)
+          .toSignificantDigits(12)
+          .toString()
+      : "Cours manquant";
+  const range = (a, b) => (a && b ? a + " – " + b : null);
   const grid = (fields) =>
     "<dl>" +
     Object.entries(fields)
@@ -92,20 +96,23 @@ export function costSheet(
       To: end,
       Arrivée: q.arrival,
       Départ: q.departure,
-      "1st day": start,
+      "1st day": q.firstDay,
       "Head of File": q.hof,
       "Done on": done,
       "Guide option": q.guide,
       "T/L option": q.leaderMode,
       "Grant FOC": q.focTarget,
       "FOC every": q.focEvery,
-      Référence: "EUR",
+      Référence: reference,
       Cible: currency,
       "Date du taux": q.fxDate,
       "Taux cible": targetRate,
       "Coût MGA/EUR": q.fx,
       "Coût USD/EUR": q.usdFx,
-      "Protection (%)": q.protection,
+      "Protection N+1 (%)": q.protections?.next,
+      "Protection N+2 (%)": q.protections?.second,
+      "Protection transport (%)": q.protections?.transport,
+      ...(q.protection ? { "Protection historique (%)": q.protection } : {}),
       "Taxe (%)": q.tax,
       "Règle de taxe": q.taxBasis,
     }) +
@@ -113,7 +120,7 @@ export function costSheet(
     rows +
     "</tbody></table>" +
     grid({
-      "Pax Pattern": scenarios(q)[index],
+      "Pax Pattern": index + 1 + " · " + scenarios(q)[index],
       Adultes: p.adults,
       "Enfants plein tarif": p.children,
       ...ages,
@@ -125,8 +132,13 @@ export function costSheet(
       "Single T/L": q.leaderSingle,
       "Guides locaux": q.localGuides,
       "Single guide": q.guideSingle,
-      Validity: q.validUntil,
-      "Display Dates": q.displayDates === "none" ? null : q.displayDates,
+      "Expiration commerciale": q.validUntil,
+      Validity: range(q.seasonFrom, q.seasonTo),
+      "Display Dates":
+        range(q.displayFrom, q.displayTo) ??
+        (q.displayDates && q.displayDates !== "none"
+          ? "Ancien choix · " + q.displayDates
+          : null),
     }) +
     "</article>"
   );

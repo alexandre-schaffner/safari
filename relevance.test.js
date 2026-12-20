@@ -74,10 +74,10 @@ test("Vente et prorata · aucune saisie de taux manuel", () => {
   const vente = { ...base, priceMode: "Vente", seasonMode: "Prorata" };
   expect(quoteRelevance(vente)).toMatchObject({
     markup: false,
-    seasonMode: false,
+    seasonMode: true,
     tax: false,
   });
-  expect(draft(vente).seasonMode).toBe("Unique");
+  expect(draft(vente).seasonMode).toBe("Prorata");
 });
 test("Enfants d’une variante · conservation des âges sans tarification en mode Aucun", () => {
   const row = {

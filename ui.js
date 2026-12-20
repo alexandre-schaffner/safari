@@ -3,23 +3,23 @@ import { prepareAccount } from "./catalog-extra.js";
 const pricing = [
   [
     "Prix",
-    "priceMode seasonMode season markup protection roleRates commission discount taxBasis tax",
+    "priceMode saleFallback seasonMode season markup refreshProtection roleRates commission discount taxBasis tax",
   ],
-  ["Frais", "feePreset feeMode fees currency feeLines"],
+  ["Frais", "feePreset feeReason feeMode fees currency feeLines"],
   [
     "Guides",
     "guide localGuides guideSingle leaders leaderMode leaderSingle focTarget focEvery forceFoc",
   ],
   [
     "Change",
-    "exchangePreset updateRates fxDate fx voucher presentation usdFx usdVoucher usdPresentation",
+    "exchangePreset referenceCurrency updateRates fxDate fx voucher presentation usdFx usdVoucher usdPresentation",
   ],
 ];
 const groups = {
   title: [
     [
       "Voyage",
-      "title client start expectedEnd until displayClient arrival departure seller hof ready valid travelType series departures site source sent sentAt displayDates validUntil inquiry status locked",
+      "title client start expectedEnd until displayClient arrival departure seller hof ready valid travelType series departures site source sent sentAt firstDay seasonFrom seasonTo displayFrom displayTo validUntil inquiry status locked",
     ],
     ["Voyageurs", "adults children minors single double triple quad patterns"],
     ...pricing,
@@ -48,7 +48,7 @@ const groups = {
   supplier: [
     [
       "Contrat",
-      "kind supplier name detail mealType journey parkAccess from to unit currency billCapacity capacity price sale serviceTime internal closed",
+      "kind supplier name detail mealType journey parkAccess from to unit currency billCapacity capacity price sale driverPricing driverPrice alreadyProtected ownProtection next second transport serviceTime internal closed",
     ],
     ["Périodes", "periods"],
     [
@@ -57,7 +57,7 @@ const groups = {
     ],
     [
       "Transport",
-      "vehiclePreset vehicle pickup driverMode driverDaily mixed kmRate returnDay returnDriver emptyKm fullDay halfDay overland emptyDay dailyMinimum fuelPer100 fuelPrice",
+      "vehiclePreset vehicle pickup driverMode driverDaily mixed kmRate returnDay returnDriver emptyKm fullDay halfDay overland emptyDay dailyMinimum fuelPer100 fuelPrice emptyFuelIncluded",
     ],
     [
       "Conditions",
@@ -370,7 +370,7 @@ export function quoteRelevance(q) {
   return {
     until: q.flexible,
     expectedEnd: !q.flexible,
-    seasonMode: net,
+    seasonMode: true,
     markup: net && q.seasonMode !== "Prorata",
     localGuides: guide,
     guideSingle: guide && +q.localGuides > 0,
@@ -442,18 +442,6 @@ function quoteFields(form, fields) {
       tag.hidden = !tag.textContent;
     });
   }
-  // bindFinance forces the unique rate when switching to sale. Restore
-  // the previous choice if the user goes back to net during the same edit.
-  let previousBase = value("priceMode");
-  let previousMethod = value("seasonMode");
-  input("priceMode").addEventListener("change", () => {
-    if (previousBase === "Vente" && value("priceMode") === "Net")
-      input("seasonMode").value = previousMethod;
-    previousBase = value("priceMode");
-  });
-  input("seasonMode").addEventListener("change", () => {
-    previousMethod = value("seasonMode");
-  });
   let mode;
   if (fields.has("title")) {
     const dateChoice = document.createElement("label");

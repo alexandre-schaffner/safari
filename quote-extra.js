@@ -26,6 +26,7 @@ export function quoteExtraFields({ collection, int, select }) {
   return {
     departures: collection("Autres départs · même itinéraire", {
       start: ["Départ", "date"],
+      expectedEnd: ["Retour prévu", "optional"],
       ...party,
     }),
     patterns: collection("Variantes de voyageurs", party),

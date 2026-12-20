@@ -1,3 +1,4 @@
+import { D, converted, sum, mul } from "./pricing-rules.js";
 import { check, number, date, cents as cent } from "./calc.js";
 
 const seasonNames = {
@@ -105,10 +106,6 @@ export function finishFinance(x, db) {
   validateFinanceRecord(x);
   if (x.seasonMode === "Prorata") {
     check(
-      x.priceMode !== "Vente",
-      "Le prorata de majoration exige la base nette.",
-    );
-    check(
       !x.until || x.until === x.start,
       "Le prorata nécessite un départ fixe.",
     );
@@ -157,7 +154,7 @@ export function prorata(q) {
         ".",
     );
     x.nights = 1 + (Date.parse(x.to) - Date.parse(x.from)) / 86400000;
-    total += number(x.markup, 0, 1000) * x.nights;
+    total = sum(total, mul(number(x.markup, 0, 1000), x.nights));
     next = date(x.to, 1);
   }
   check(
@@ -180,16 +177,18 @@ export function applyFinance(q, r) {
       ? cent(number(tariff, 0, Number.MAX_SAFE_INTEGER / 100))
       : cent(offer.net + offer.margin);
     const margin = cent(proposed - offer.net);
-    const commission = cent((proposed * commissionPct) / 100);
-    const discount = cent(((proposed + commission) * discountPct) / 100);
+    const commission = cent(new D(proposed).times(commissionPct).div(100));
+    const discount = cent(
+      new D(proposed).plus(commission).times(discountPct).div(100),
+    );
     const adjusted = cent(proposed + commission - discount);
     const taxBase = [
       Math.max(0, margin),
-      Math.max(0, margin + commission),
+      Math.max(0, sum(margin, commission)),
       adjusted,
       0,
     ][taxOptions.indexOf(basis)];
-    const tax = cent((taxBase * number(q.tax ?? 0, 0, 100)) / 100);
+    const tax = cent(new D(taxBase).times(number(q.tax ?? 0, 0, 100)).div(100));
     const sale = cent(adjusted + tax + offer.fees);
     check(Number.isSafeInteger(Math.round(sale * 100)), "Total trop élevé.");
     return {
@@ -199,7 +198,7 @@ export function applyFinance(q, r) {
       discount,
       tax,
       sale,
-      pp: cent(sale / r.people),
+      pp: converted(sale, r.people),
     };
   }
   r.base = adjust(r.base, r.saleBase);
@@ -254,8 +253,6 @@ export function bindFinance(f, db, data, fresh) {
   function toggle() {
     const fixed = f.priceMode?.value === "Vente";
     f.markup.readOnly = fixed || f.seasonMode.value === "Prorata";
-    f.seasonMode.querySelector('option[value="Prorata"]').disabled = fixed;
-    if (fixed) f.seasonMode.value = "Unique";
   }
   updateClient();
   toggle();

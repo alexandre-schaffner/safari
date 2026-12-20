@@ -228,3 +228,17 @@ main > .tools.bar,
     padding: 4pt;
   }
 }
+.rooming .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.rooming fieldset {
+  display: block;
+  margin: 12px 0;
+}
+.rooming output {
+  display: block;
+  color: var(--red);
+  margin: 10px 0;
+}
