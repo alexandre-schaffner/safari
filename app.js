@@ -1,4 +1,5 @@
 import { batchDialog, renew } from "./renew.js";
+import { afterRender, beforeRender, tickPrice, toast } from "./motion.js";
 import { offerTour, startTour, tourButton } from "./tour.js";
 import {
   catalogTypes,
@@ -63,8 +64,7 @@ let db,
   v,
   tab = 0,
   dirty = false,
-  section = "",
-  timer;
+  section = "";
 const esc = (x) =>
   String(x ?? "")
     .replaceAll("&", "&amp;")
@@ -88,9 +88,7 @@ const day = (x, year = false) =>
     timeZone: "UTC",
   });
 function notify(msg) {
-  $("#toast").textContent = msg;
-  clearTimeout(timer);
-  timer = setTimeout(() => ($("#toast").textContent = ""), 3600);
+  toast($("#toast"), msg);
 }
 async function api(input = {}) {
   const res = await fetch("/api", {
@@ -164,6 +162,7 @@ const brand = `<svg class="wordmark" viewBox="0 0 108 34" role="img" aria-label=
   <circle cx="104.2" cy="4" r="3.7" fill="#6a62da"/>
 </svg>`;
 function render() {
+  beforeRender();
   $("#root").innerHTML =
     `<header><nav><strong>${brand}</strong>${Object.entries(sections)
       .map(([k, t], i) =>
@@ -192,6 +191,7 @@ function render() {
   }
   if (!section && !tab) refresh();
   else icons();
+  afterRender(section || "quote:" + code, section ? "" : tab);
 }
 function list() {
   if (section === "catalog") return catalogList();
@@ -268,13 +268,26 @@ function result() {
     };
   return calculate(q);
 }
+// UI SDK tabs give the three views arrow-key navigation and tab semantics.
+// Only the selected view is rendered, so its panel is the one on the page.
+const viewTabs = () =>
+  `<ui-tabs id="view" class="view-tabs" value="${tab}"><ui-tabs-list aria-label="Vue du devis">${tabs.map((x, i) => `<ui-tabs-tab value="${i}"><button type="button" class="${i === tab ? "active" : ""}">${icon(["route", "calculator", "eye"][i])}${x}</button></ui-tabs-tab>`).join("")}</ui-tabs-list></ui-tabs>`;
 function editor() {
   const r = result();
   return `<div class="top"><div class="bar"><div class="path">${btn("quotes", "Cotations", "arrow-left", "ghost")} / <b>${code ? esc(q.reference || "C" + code) : "Nouveau devis"}</b>${code ? btn("history", "V" + v, "history", "ghost") : ""}</div><div class="actions"><small id="state" class="${dirty ? "changed" : ""}" aria-live="polite">${history() ? "Lecture seule" : dirty ? "Non enregistré" : "Enregistré"}</small>${history() && !archived() ? btn("amend", "Amender", "copy", "primary") : history() ? btn("latest", "Version actuelle", "undo", "primary") : btn("settings", "Paramètres", "settings-2", "", "Paramètres du voyage") + btn("save", "Enregistrer", "save", "primary")}</div></div>
 <h1>${esc(q.title)}${history() ? "" : btn("rename", "", "pencil", "ghost", "Renommer le voyage")}</h1>
 <div class="meta"><span>${icon("building-2")}${esc(q.customer.name)}</span><span>${icon("calendar-days")}<span id="dates">${dates(r)}</span></span><span>${icon("users")}${r.people} voyageurs</span><span>${icon("moon")}<span id="duration">${duration(r)}</span></span></div>
-<div class="tabs">${tabs.map((x, i) => btn("tab:" + i, x, ["route", "calculator", "eye"][i], i === tab ? "active" : "")).join("")}<div class="space"></div>${tab === 2 && !history() ? btn("output", "Options", "settings-2", "ghost") : ""}${tab ? btn("rtf", tab === 1 ? "RTF interne" : "RTF", "download", "ghost") : ""}${tab ? btn("print", tab === 2 ? "Imprimer / PDF" : "Imprimer", "printer", "ghost") : btn("foldAll", folded.size ? "Déplier" : "Replier", folded.size ? "unfold-vertical" : "fold-vertical", "ghost")}</div></div>
-<div class="grid ${tab === 2 ? "preview" : ""}"><section>${tab === 0 ? `<fieldset ${history() ? "disabled" : ""}><div class="legend"><span>Étape et prestations</span><span>Détail</span><span>Qté × tarif</span><span>Coût net</span></div>${q.stops.map(stage).join("")}${btn("addstop", "Ajouter une étape", "plus", "wide")}</fieldset>` : tab === 1 ? costs(r) : presentation(q, r, v)}</section>${tab === 2 ? "" : "<aside>" + summary(r) + "</aside>"}</div>`;
+<div class="tabs">${viewTabs()}<div class="space"></div>${tab === 2 && !history() ? btn("output", "Options", "settings-2", "ghost") : ""}${tab ? btn("rtf", tab === 1 ? "RTF interne" : "RTF", "download", "ghost") : ""}${tab ? btn("print", tab === 2 ? "Imprimer / PDF" : "Imprimer", "printer", "ghost") : btn("foldAll", folded.size ? "Déplier" : "Replier", folded.size ? "unfold-vertical" : "fold-vertical", "ghost")}</div></div>
+<div class="grid ${tab === 2 ? "preview" : ""}"><ui-tabs-panel for="view" value="${tab}" as-child><section>${
+    tab === 0
+      ? `<fieldset ${history() ? "disabled" : ""}><div class="legend"><span>Étape et prestations</span><span>Détail</span><span>Qté × tarif</span><span>Coût net</span></div>${q.stops.map(stage).join("")}${btn("addstop", "Ajouter une étape", "plus", "wide")}</fieldset>`
+      : tab === 1
+        ? costs(r)
+        : presentation(q, r, v, {
+            agency: records("agency")[0],
+            supplier: (id) => db.suppliers.find((x) => x.id === id)?.name,
+          })
+  }</section></ui-tabs-panel>${tab === 2 ? "" : "<aside>" + summary(r) + "</aside>"}</div>`;
 }
 const dates = (r) =>
   q.until
@@ -323,6 +336,7 @@ const pair = (a, b) =>
 function refresh() {
   let r = result();
   $("aside").innerHTML = summary(r);
+  tickPrice();
   $("#dates").textContent = dates(r);
   $("#duration").textContent = duration(r);
   q.stops.forEach((s, i) => {
@@ -567,6 +581,7 @@ const catalogNames = {
   content: "Contenus",
   markets: "Marchés",
   vehicles: "Véhicules",
+  agency: "Agence",
   ...catalogTypes,
 };
 let category = "fees";
@@ -577,6 +592,11 @@ const preset = (title, k) =>
     ...records(k).map((x) => [x.id, x.name]),
   ]);
 const range = { from: ["Début", "date"], to: ["Fin", "date"] };
+const roads = ["Non précisée", "Goudronnée", "Piste", "Mixte"];
+const driveTime = (minutes) =>
+  Math.floor(minutes / 60) +
+  " h" +
+  (minutes % 60 ? " " + String(minutes % 60).padStart(2, "0") : "");
 function catalogFields() {
   return {
     name: "Nom",
@@ -608,6 +628,7 @@ function catalogFields() {
         km: int("Distance (km)", 0, 100000),
         minutes: int("Durée indicative (min)", 0, 100000),
         reverse: yes("Valable dans les deux sens"),
+        road: select("Route", roads),
       },
       content: {
         kind: select("Usage", [
@@ -632,6 +653,13 @@ function catalogFields() {
       },
       markets: { notes: area("Notes") },
       vehicles: { capacity: int("Capacité", 1), notes: area("Conditions") },
+      // Identity printed on the detailed quote: cover, header and footer.
+      agency: {
+        address: area("Adresse"),
+        phone: "Téléphone",
+        email: "E-mail",
+        website: "Site web",
+      },
     }[category],
   };
 }
@@ -1455,10 +1483,6 @@ async function handle(action) {
     else q.stops.forEach((_, n) => folded.add(n));
     return render();
   }
-  if (a === "tab") {
-    tab = i;
-    return render();
-  }
   if (section) {
     if (section === "quotes") {
       if (!dirty || confirm("Abandonner les modifications ?")) settings(true);
@@ -1579,6 +1603,8 @@ async function handle(action) {
         name: "Destination",
         nights: int("Nuits", 0, 365),
         km: int("Trajet entrant (km)", 0, 100000),
+        drive: "Temps de route · ex. 3 h",
+        road: select("Route", roads),
         extra: int("Kilomètres additionnels", 0, 100000),
         description: area("Texte client"),
       },
@@ -1615,6 +1641,22 @@ async function handle(action) {
       );
       if (path) {
         formStop.km.value = path.km;
+        if (path.minutes) formStop.drive.value = driveTime(path.minutes);
+        // A direct leg also gives its road; a multi-leg path may mix several.
+        const [from, to] = path.path.map((x) => x.trim().toLowerCase());
+        const edge =
+          path.path.length === 2 &&
+          records("distances").find(
+            (d) =>
+              d.road &&
+              d.road !== roads[0] &&
+              ((d.origin?.trim().toLowerCase() === from &&
+                d.destination?.trim().toLowerCase() === to) ||
+                (d.reverse === "Oui" &&
+                  d.origin?.trim().toLowerCase() === to &&
+                  d.destination?.trim().toLowerCase() === from)),
+          );
+        if (edge) formStop.road.value = edge.road;
         $("form output").textContent =
           path.path.join(" → ") + " · " + path.km + " km";
       } else
@@ -1890,6 +1932,7 @@ function markup(el) {
   while (updated.nextElementSibling)
     old.parentElement.append(updated.nextElementSibling);
   $(".mobileprice").replaceWith(tmp.querySelector(".mobileprice"));
+  tickPrice();
   icons();
 }
 function inline(el) {
@@ -1935,6 +1978,19 @@ const tourApp = {
     scrollTo(0, 0);
   },
 };
+// Tab changes come from UI SDK; the editor re-renders the chosen view and,
+// when focus was on the tabs, puts it back on the selected one.
+document.addEventListener(
+  "valuechange",
+  (e) => {
+    if (e.target.id !== "view") return;
+    const focused = e.target.contains(document.activeElement);
+    tab = Number(e.detail.value);
+    render();
+    if (focused) $("#view button.active")?.focus();
+  },
+  { capture: true },
+);
 document.onclick = async (e) => {
   if (e.target.closest(".tour-start")) return startTour(tourApp);
   const button = e.target.closest("[data-a]");

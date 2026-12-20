@@ -126,15 +126,29 @@ export function enhanceList(section, db) {
     },
   );
   const previous = saved.get(section) || {};
-  const panel = node("details");
-  panel.open = !!previous.expanded;
-  panel.ontoggle = () => {
-    if (panel.isConnected) remember();
-  };
-  const title = node("summary", "Filtres");
-  const controls = node("div");
-  controls.style.cssText =
-    "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:12px;padding:12px 0";
+  // UI SDK's popover owns placement, focus and dismissal: it opens under the
+  // button, over the list, and Esc or a press outside closes it.
+  const panel = node("ui-popover", null, "filter-menu");
+  const trigger = node("ui-popover-trigger");
+  const toggle = node("button", null, "ghost filter-toggle");
+  toggle.type = "button";
+  toggle.innerHTML = '<i data-lucide="list-filter"></i>';
+  const title = node("span", "Filtres");
+  const badge = node("span", null, "filter-count");
+  toggle.append(title, badge);
+  trigger.append(toggle);
+  const content = node("ui-popover-content", null, "filter-pop");
+  content.hidden = true;
+  content.setAttribute("aria-label", "Filtres");
+  for (const [k, v] of Object.entries({
+    side: "bottom",
+    align: "start",
+    "side-offset": "6",
+    "collision-padding": "12",
+  }))
+    content.setAttribute(k, v);
+  panel.append(trigger, content);
+  const controls = node("div", null, "filter-fields");
   const inputs = new Map();
   for (const [key, name] of Object.entries(fields[section])) {
     const label = node("label", name);
@@ -174,11 +188,11 @@ export function enhanceList(section, db) {
   });
   const footer = node("div", null, "bar");
   footer.append(status, reset);
-  panel.append(title, controls, footer);
-  directory.before(panel);
+  content.append(controls, footer);
+  (search.closest("label") || search).after(panel);
   search.value = previous.query || "";
   function remember() {
-    const state = { expanded: panel.open, query: search.value };
+    const state = { query: search.value };
     for (const [key, el] of inputs) state[key] = el.value;
     saved.set(section, state);
   }
@@ -217,9 +231,8 @@ export function enhanceList(section, db) {
       if (visible) count++;
     }
     const filtered = active.length || words.length;
-    title.textContent = active.length
-      ? "Filtres · " + active.length
-      : "Filtres";
+    badge.textContent = active.length || "";
+    toggle.classList.toggle("on", active.length > 0);
     const total = document.querySelector(".page h1 small");
     if (total)
       total.textContent = filtered
@@ -240,9 +253,19 @@ export function enhanceList(section, db) {
   apply();
 }
 
-// The native select remains authoritative. Search never changes its value until
-// the person explicitly picks a match, so contract alerts use the normal path.
+// The native select remains authoritative. A UI SDK combobox only searches
+// its options: picking one sets the select and fires its normal events, so
+// contract alerts and the other form scripts see an ordinary change.
 let sequence = 0;
+const optionItems = (select) =>
+  Array.from(select.options, (o) => ({
+    value: o.value,
+    label: o.text,
+    disabled: o.disabled,
+  })).filter((o) => o.value);
+const searchFilter = (item, query) =>
+  matches(fold(typeof item === "string" ? item : item.label), terms(query));
+
 export function enhanceSelectors(form) {
   for (const select of form.querySelectorAll("select")) {
     const label = select.closest("label");
@@ -255,56 +278,67 @@ export function enhanceSelectors(form) {
       continue;
     select.dataset.searchable = "true";
     const name = label.firstChild.textContent.trim();
-    const options = Array.from(select.options, (o) => ({
-      option: o,
-      text: fold(o.text),
-    }));
+    const box = node("ui-combobox", null, "option-search");
+    box.setAttribute("auto-highlight", "");
+    box.setAttribute("loop", "");
+    const field = node("ui-combobox-input");
     const search = node("input");
     search.type = "search";
     search.autocomplete = "off";
     search.placeholder = "Rechercher…";
     search.setAttribute("aria-label", "Rechercher · " + name);
-    const choices = node("div");
-    choices.id = "options-" + ++sequence;
-    choices.setAttribute("role", "listbox");
-    choices.setAttribute("aria-label", name);
-    choices.hidden = true;
-    search.setAttribute("role", "combobox");
-    search.setAttribute("aria-controls", choices.id);
-    search.setAttribute("aria-autocomplete", "list");
-    search.setAttribute("aria-expanded", "false");
+    search.id = "options-" + ++sequence + "-query";
+    field.append(search);
+    const content = node("ui-combobox-content", null, "option-list");
+    content.hidden = true;
+    content.setAttribute("side-offset", "4");
+    const empty = node("ui-combobox-empty", "Aucun résultat");
+    const list = node("ui-combobox-list");
+    list.setAttribute("aria-label", name);
+    content.append(empty, list);
+    box.append(field, content);
     const wrapper = node("div");
     wrapper.style.cssText =
       "display:grid;gap:4px;min-width:0;align-content:start";
     if (label.classList.contains("full") || select.name === "id")
       wrapper.style.gridColumn = "1 / -1";
     label.before(wrapper);
-    wrapper.append(label, search, choices);
-    let visible = [],
-      index = -1;
+    wrapper.append(label, box);
+    // Options can change with other fields (a supplier's services, a kind),
+    // so the list is read from the select each time it opens.
+    const sync = () => {
+      box.items = optionItems(select);
+      box.disabled = select.disabled;
+    };
+    customElements.whenDefined("ui-combobox").then(() => {
+      box.filter = searchFilter;
+      sync();
+    });
+    box.addEventListener("openchange", (e) => e.detail.value && sync());
+    function clear() {
+      box.value = null;
+      box.query = "";
+    }
+    let expand = null;
     if (form.classList.contains("editor-form")) {
       wrapper.className = "picker";
       const toggle = node("button", "Rechercher");
       toggle.type = "button";
       toggle.className = "picker-toggle";
       toggle.setAttribute("aria-label", "Rechercher · " + name);
-      search.id = choices.id + "-query";
       toggle.setAttribute("aria-controls", search.id);
-      function expand(open) {
-        search.hidden = !open;
+      expand = (open) => {
+        box.hidden = !open;
         toggle.setAttribute("aria-expanded", String(open));
         toggle.textContent = open ? "Fermer" : "Rechercher";
         if (open) search.focus();
-        else {
-          hide();
-          search.value = "";
-        }
-      }
+        else clear();
+      };
       wrapper.append(toggle);
-      toggle.onclick = () => expand(search.hidden);
-      select.addEventListener("change", () => expand(false));
+      toggle.onclick = () => expand(box.hidden);
+      // Escape first closes the list; once it is closed, it hides the search.
       search.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
+        if (e.key === "Escape" && !box.open) {
           e.preventDefault();
           expand(false);
           toggle.focus();
@@ -312,85 +346,19 @@ export function enhanceSelectors(form) {
       });
       expand(false);
     }
-
-    function hide() {
-      choices.hidden = true;
-      search.setAttribute("aria-expanded", "false");
-      search.removeAttribute("aria-activedescendant");
-      index = -1;
-    }
-    function choose(i) {
-      if (!visible[i] || select.disabled) return;
-      select.value = visible[i].option.value;
-      hide();
-      search.value = "";
+    box.addEventListener("valuechange", (e) => {
+      const value = e.detail.value;
+      if (value == null || select.disabled) return;
+      select.value = value;
       select.dispatchEvent(new Event("input", { bubbles: true }));
       select.dispatchEvent(new Event("change", { bubbles: true }));
-      select.focus();
-    }
-    function highlight(i) {
-      index = i;
-      Array.from(choices.children).forEach((el, j) => {
-        el.setAttribute("aria-selected", String(i === j));
-        el.style.background = i === j ? "var(--pale)" : "";
+      queueMicrotask(() => {
+        clear();
+        if (expand) expand(false);
+        select.focus();
       });
-      search.setAttribute("aria-activedescendant", choices.id + "-" + i);
-    }
-    function show() {
-      const words = terms(search.value);
-      if (!words.length || select.disabled) return hide();
-      visible = options
-        .filter((x) => !x.option.disabled && matches(x.text, words))
-        .slice(0, 6);
-      choices.replaceChildren();
-      index = -1;
-      for (const [i, x] of visible.entries()) {
-        const item = node("div", x.option.text);
-        item.style.cssText =
-          "padding:6px;cursor:pointer;overflow-wrap:anywhere;font-size:13px";
-        item.id = choices.id + "-" + i;
-        item.setAttribute("role", "option");
-        item.onpointerdown = (e) => e.preventDefault();
-        item.onclick = () => choose(i);
-        item.onmouseenter = () => highlight(i);
-        choices.append(item);
-      }
-      if (!visible.length) choices.append(node("small", "Aucun résultat"));
-      choices.hidden = false;
-      search.setAttribute("aria-expanded", "true");
-      if (visible.length) highlight(0);
-    }
-    search.oninput = show;
-    search.onfocus = show;
-    search.onblur = () => {
-      hide();
-      search.value = "";
-    };
-    search.onkeydown = (e) => {
-      if (e.key === "Escape" && !choices.hidden) {
-        e.preventDefault();
-        hide();
-        search.value = "";
-      }
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (!choices.hidden) choose(index);
-      }
-      if (
-        !choices.hidden &&
-        visible.length &&
-        ["ArrowUp", "ArrowDown"].includes(e.key)
-      ) {
-        e.preventDefault();
-        highlight(
-          (index + (e.key === "ArrowUp" ? -1 : 1) + visible.length) %
-            visible.length,
-        );
-      }
-    };
-    select.addEventListener("change", () => {
-      hide();
-      search.value = "";
     });
+    // Leaving the field without picking keeps the select as it was.
+    search.addEventListener("blur", () => !box.open && clear());
   }
 }

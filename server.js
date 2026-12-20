@@ -8,6 +8,12 @@ const db =
 await init(db, agency, agency === "demo");
 const files = {
   "/neutral-forms.css": "neutral-forms.css",
+  "/theme.css": "theme.css",
+  "/quote-document.css": "quote-document.css",
+  "/quote-document.js": "quote-document.js",
+  "/ui-sdk.js": "ui-sdk.js",
+  "/ui/layer.css": "node_modules/@ui-sdk/core/dist/layer.css",
+  "/motion.js": "motion.js",
   "/tour.js": "tour.js",
   "/tour.css": "tour.css",
   "/renew.js": "renew.js",
@@ -34,6 +40,7 @@ const files = {
   "/dm.woff2":
     "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2",
 };
+const uiBundle = "node_modules/@ui-sdk/web/browser";
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: env.PORT || 4317,
@@ -44,6 +51,10 @@ const server = Bun.serve({
       return new Response(null, { status: 403 });
     if (Object.hasOwn(files, u.pathname))
       return new Response(Bun.file(files[u.pathname]));
+    // UI SDK's prebuilt browser bundle: its files import each other by
+    // relative path. Only plain .js file names under that folder are served.
+    if (/^\/ui\/web\/(chunks\/)?[\w.-]+\.js$/.test(u.pathname))
+      return new Response(Bun.file(uiBundle + u.pathname.slice(3)));
     if (
       u.pathname != "/api" ||
       req.method != "POST" ||

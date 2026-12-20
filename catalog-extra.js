@@ -547,9 +547,14 @@ async function resize(file) {
   }
 }
 function photoWidget(form, data) {
-  const description = form.elements.description;
+  // The agency record has no description; its photo is the document logo.
+  const logo = data.category === "agency";
+  const name = logo ? "Logo du devis détaillé" : "Photo du document client";
+  const anchor = (form.elements.description || form.elements.website).closest(
+    "label",
+  );
   const panel = node("details", null, "full catalog-photo"),
-    title = node("summary", "Photo du document client"),
+    title = node("summary", name),
     img = node("img"),
     file = node("input"),
     remove = node("button", "Retirer la photo", "danger"),
@@ -566,7 +571,7 @@ function photoWidget(form, data) {
   caption.name = "photoCaption";
   label.append(caption);
   panel.append(title, img, file, state, status, label, remove);
-  description.closest("label").after(panel);
+  anchor.after(panel);
   status.setAttribute("role", "status");
   const submit = form.querySelector("footer .primary");
   let revision = 0;
@@ -577,9 +582,7 @@ function photoWidget(form, data) {
     if (state.value) img.src = state.value;
     else img.removeAttribute("src");
     caption.value = state.value ? text || "" : "";
-    title.textContent = state.value
-      ? "Photo du document client · 1"
-      : "Photo du document client";
+    title.textContent = state.value ? name + " · 1" : name;
     file.value = "";
     status.textContent = "";
     submit.disabled = false;
@@ -719,6 +722,7 @@ export function enhanceCatalogForm(form, db, data) {
   if (
     data.category === "content" ||
     data.category === "legs" ||
+    data.category === "agency" ||
     f.contentPreset ||
     stop
   ) {

@@ -81,12 +81,19 @@ const groups = {
   ],
 };
 
+// UI SDK tabs own selection, roving focus and the ARIA wiring. The root takes
+// the place of the old tab strip; panels stay inside the scrolling fields and
+// name their root with `for`, so the form's grid layout is unchanged.
+let tabSequence = 0;
 function createTabs(form, container, layout, fields) {
-  const tabs = document.createElement("div");
+  const tabs = document.createElement("ui-tabs");
+  tabs.id = "form-tabs-" + ++tabSequence;
   tabs.className = "form-tabs";
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Rubriques");
-  const entries = [];
+  tabs.setAttribute("loop", "");
+  const list = document.createElement("ui-tabs-list");
+  list.setAttribute("aria-label", "Rubriques");
+  tabs.append(list);
+  const panels = [];
   const assigned = new Set();
   for (const [label, keys] of layout) {
     const subset = keys
@@ -94,72 +101,54 @@ function createTabs(form, container, layout, fields) {
       .map((key) => fields.get(key))
       .filter(Boolean);
     if (!subset.length) continue;
+    const value = String(panels.length);
+    const tab = document.createElement("ui-tabs-tab");
+    tab.setAttribute("value", value);
     const button = document.createElement("button");
     button.type = "button";
-    button.id = "form-tab-" + entries.length;
+    button.id = tabs.id + "-tab-" + value;
     button.textContent = label;
-    button.setAttribute("role", "tab");
-    const panel = document.createElement("div");
-    panel.id = "form-panel-" + entries.length;
+    tab.append(button);
+    const panel = document.createElement("ui-tabs-panel");
+    panel.setAttribute("for", tabs.id);
+    panel.setAttribute("value", value);
+    panel.id = tabs.id + "-panel-" + value;
     panel.className = "form-panel";
-    panel.setAttribute("role", "tabpanel");
+    // Set before the element upgrades, so form scripts can find a panel's tab.
     panel.setAttribute("aria-labelledby", button.id);
-    button.setAttribute("aria-controls", panel.id);
     subset.forEach((node) => assigned.add(node));
     panel.append(...subset);
     if (subset.length === 1 && subset[0].matches("details"))
       subset[0].open = true;
-    button.onclick = () => activate(button);
-    tabs.append(button);
-    entries.push({ panel, button });
+    list.append(tab);
+    panels.push(panel);
   }
   for (const node of fields.values()) {
-    if (!assigned.has(node)) entries[0].panel.append(node);
+    if (!assigned.has(node)) panels[0].append(node);
   }
-  container.append(...entries.map((entry) => entry.panel));
+  tabs.setAttribute("default-value", "0");
+  container.append(...panels);
   container.before(tabs);
   form.classList.add("tabbed");
+  tabs.addEventListener("valuechange", () => {
+    container.scrollTop = 0;
+  });
   const vertical = matchMedia("(min-width: 760px)");
   function orientation() {
     tabs.setAttribute(
-      "aria-orientation",
+      "orientation",
       vertical.matches ? "vertical" : "horizontal",
     );
   }
   orientation();
-  const resize = new ResizeObserver(orientation);
-  resize.observe(tabs);
+  vertical.addEventListener("change", orientation);
   form
     .closest("dialog")
-    .addEventListener("close", () => resize.disconnect(), { once: true });
-  function activate(selected) {
-    for (const { panel, button } of entries) {
-      const active = selected === button;
-      panel.hidden = !active;
-      button.setAttribute("aria-selected", active);
-      button.tabIndex = active ? 0 : -1;
-    }
-    container.scrollTop = 0;
-    selected.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }
-  tabs.onkeydown = (event) => {
-    const available = entries.map((x) => x.button).filter((x) => !x.hidden);
-    const i = available.indexOf(event.target),
-      n = available.length;
-    const target = {
-      ArrowRight: (i + 1) % n,
-      ArrowDown: (i + 1) % n,
-      ArrowLeft: (i + n - 1) % n,
-      ArrowUp: (i + n - 1) % n,
-      Home: 0,
-      End: n - 1,
-    }[event.key];
-    if (target == null) return;
-    event.preventDefault();
-    activate(available[target]);
-    available[target].focus();
-  };
-  activate(entries[0].button);
+    .addEventListener(
+      "close",
+      () => vertical.removeEventListener("change", orientation),
+      { once: true },
+    );
 }
 
 function watchRows(details) {

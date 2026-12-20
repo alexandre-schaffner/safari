@@ -27,3 +27,13 @@ Le contrat détermine les champs de prestation. Les valeurs automatiques apparai
 Le mot-symbole « safari » en bas de casse remplace la flèche. Le dessin SVG utilise le graphite de l’interface et réserve l’indigo au point du i. La largeur passe de 90 à 69 px sur écran étroit.
 
 Dans les contrats, le choix explicite du type de prestation prime sur l’activité principale du fournisseur. Le résumé du tarif affiche le net de base dans la devise du contrat, sans conversion. Les options non applicables restent en mémoire durant la saisie. Un changement qui retire des réglages enregistrés demande confirmation. Les fournisseurs conservent leurs activités secondaires via les contrats liés.
+
+## Profondeur et mouvement
+
+À partir de 1 230 px, la navigation repose sur le fond gris et le travail sur une feuille claire aux angles arrondis. Les surfaces au repos portent un filet de 1 px. Seuls les éléments flottants (dialogues, notification, pastille de navigation, carte de prix) portent une ombre. Les jetons et ces règles vivent dans `theme.css`, chargé en dernier.
+
+Le mouvement signale un changement d’état, jamais une décoration. La pastille de navigation glisse vers la rubrique ouverte. Un changement d’écran ou d’onglet fait apparaître le contenu en 320 ms. Le prix par personne se recompose quand il change. Les dialogues, les panneaux repliables et la notification s’ouvrent et se ferment en place. Toutes les durées suivent une décélération exponentielle et sont neutralisées si le système demande moins d’animations. La logique vit dans `motion.js`.
+
+## Comportement des composants
+
+Les composants interactifs reposent sur UI SDK (`@ui-sdk/web`, version figée 0.1.0-beta.25) : le menu Filtres (`ui-popover`), la recherche dans les longues listes (`ui-combobox`), les rubriques des formulaires et les vues du devis (`ui-tabs`). UI SDK gère le placement, le clavier, le focus et l’ARIA. Safari ne fournit que le style, dans `theme.css`. La liste native reste la source de vérité. La recherche ne fait qu’y choisir une option et déclenche les événements habituels. Les fichiers sont servis depuis `node_modules/@ui-sdk/web/browser` et chargés par `ui-sdk.js` avant `app.js`.

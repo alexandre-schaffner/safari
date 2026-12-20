@@ -2,6 +2,7 @@ import { validPhoto } from "./catalog-extra.js";
 import { serviceOrder, serviceTime } from "./contract-extra.js";
 import { roomSummary } from "./quote-extra.js";
 import { date } from "./calc.js";
+import { detailedQuote } from "./quote-document.js";
 
 // Both document formats consume only public paragraphs. Never serialize the raw quote.
 const names = {
@@ -53,6 +54,7 @@ export function layout(q) {
 }
 
 const preferences = {
+  outputModel: ["Mise en page", "Texte", "Devis détaillé"],
   outputTax: [
     "Afficher la taxe",
     "Masquée",
@@ -353,7 +355,9 @@ const html = (text) =>
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
-export function presentation(q, r, v) {
+export function presentation(q, r, v, context) {
+  if (q.outputModel === "Devis détaillé")
+    return detailedQuote(q, r, v, context);
   return (
     '<article class="paper">' +
     publicDocument(q, r, v)
@@ -538,12 +542,18 @@ export function outputDialog(modal, q, change, versions = []) {
  </style>
  <div class="bar"><h2 id="output-title">Présentation client</h2><button type="button" data-a="close" aria-label="Fermer">×</button></div>
  <div class="fields" style="display:block"><label>Langue des titres<select name="language"><option>Français</option><option>Anglais</option></select></label>
+ <label style="margin-top:12px">Mise en page<select name="outputModel">${preferences.outputModel
+   .slice(1)
+   .map((x) => "<option>" + x + "</option>")
+   .join("")}</select></label>
+ <small>Le devis détaillé suit le document historique de l’agence : couverture, tableaux et grille de prix. Les rubriques ci-dessous s’appliquent à la mise en page Texte.</small>
  <label style="margin-top:12px">Devise du document<select name="currency"><option>EUR</option><option value="MGA" ${q.presentation > 0 ? "" : "disabled"}>MGA · ${Number(q.presentation) || "cours manquant"} / EUR</option><option value="USD" ${q.usdPresentation > 0 ? "" : "disabled"}>USD · ${Number(q.usdPresentation) || "cours manquant"} / EUR</option></select></label>
  <details><summary>Modèles et options de présentation</summary>
  <label>Reprendre un modèle<select name="model"><option value="">Choisir un modèle…</option></select></label>
  <label>Nom du modèle à conserver dans cette agence<input name="outputTemplate" maxlength="70" placeholder="Nom facultatif"></label>
  <small>Un même nom reprend les derniers réglages enregistrés. Aucun texte du devis n’est copié.</small>
  ${Object.entries(preferences)
+   .filter(([key]) => key !== "outputModel")
    .map(
      ([key, [label, ...choices]]) =>
        `<label style="margin-top:12px">${label}<select name="${key}">${choices.map((x) => "<option>" + x + "</option>").join("")}</select></label>`,
