@@ -210,15 +210,38 @@ test("modèle, départs et options figés par version et isolés par agence", as
       departures: [{ start: "2027-07-10", adults: 7 }],
     };
     await request("A", { op: "save", code: first.code, v: first.v, data });
-    const [next, old] = (await request("A")).versions;
+    const [next, old] = await request("A", { op: "history", code: first.code });
     expect(next.data.result.departures[0].people).toBe(7);
     expect(old.data.departures).toBeUndefined();
-    expect(savedLayouts((await request("A")).versions).has("Janvier")).toBe(
+    expect(savedLayouts((await request("A")).layouts).has("Janvier")).toBe(
       true,
     );
-    expect(savedLayouts((await request("B")).versions).has("Janvier")).toBe(
+    expect(savedLayouts((await request("B")).layouts).has("Janvier")).toBe(
       false,
     );
+  } finally {
+    await db.close();
+  }
+}, 30000);
+test("la lecture n’envoie que la version actuelle ; l’historique reste par agence", async () => {
+  const db = await connect();
+  try {
+    for (const a of ["A", "B"]) await init(db, a, true);
+    const request = (a, p) => db.tx((t) => run(t, a, p));
+    const [first] = (await request("A")).versions;
+    for (const v of [1, 2])
+      await request("A", { op: "save", code: first.code, v, data: first.data });
+    const { versions } = await request("A");
+    expect(versions.filter((x) => x.code === first.code)).toHaveLength(1);
+    expect(versions[0].v).toBe(3);
+    const all = await request("A", { op: "history", code: first.code });
+    expect(all.map((x) => x.v)).toEqual([3, 2, 1]);
+    // B has its own quote under the same code: only its single version shows.
+    const other = await request("B", { op: "history", code: first.code });
+    expect(other.map((x) => x.v)).toEqual([1]);
+    await expect(
+      request("A", { op: "history", code: "1 or 1=1" }),
+    ).rejects.toThrow();
   } finally {
     await db.close();
   }

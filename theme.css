@@ -645,3 +645,29 @@
     scale: 1;
   }
 }
+
+/* Shown by index.html when a file fails to load. */
+#root.boot-failed {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  max-width: 520px;
+  margin: 18vh auto 0;
+  padding: 28px 32px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: white;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#root.boot-failed p {
+  margin: 0;
+}
+#root.boot-failed b {
+  color: var(--ink);
+  font-size: 16px;
+}
+#root.boot-failed button {
+  margin-top: 14px;
+}

@@ -635,7 +635,7 @@ export function enhanceCatalogForm(form, db, data) {
   if (f.presentationTemplate)
     suggest(
       f.presentationTemplate,
-      db.versions.map((v) => v.data.outputTemplate?.trim()),
+      db.layouts.map((v) => v.data.outputTemplate?.trim()),
     );
   const names = (key) => records(db, key).map((x) => x.name);
   const countries = names("countries"),

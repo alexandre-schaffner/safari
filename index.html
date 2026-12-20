@@ -3,8 +3,31 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width, initial-scale=1"
-  /><title>Safari · Cotations</title
-  ><link rel="stylesheet" href="/ui/layer.css" />
+  /><title>Safari · Cotations</title>
+  <script>
+    // Starts the data read while the modules load; app.js picks it up.
+    window.safariBoot = fetch("/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).catch(() => null);
+    // A module that fails to load stops app.js silently: say so instead.
+    window.safariFailed = (file) => {
+      const root = document.getElementById("root");
+      root.className = "boot-failed";
+      root.innerHTML =
+        "<p><b>Safari n’a pas pu se charger.</b></p><p></p><p>Relancez le serveur (<code>bun start</code>), puis rechargez la page.</p><button type='button' onclick='location.reload()'>Recharger</button>";
+      root.children[1].textContent = "Fichier en cause : " + file;
+    };
+  </script>
+  <link
+    rel="preload"
+    href="/dm.woff2"
+    as="font"
+    type="font/woff2"
+    crossorigin
+  />
+  <link rel="stylesheet" href="/ui/layer.css" />
   <link rel="stylesheet" href="/style.css" />
   <link rel="stylesheet" href="/forms.css" />
   <link rel="stylesheet" href="/guard.css" />
@@ -18,8 +41,16 @@
     <div id="root">Ouverture de Safari…</div>
     <dialog></dialog>
     <div role="status" id="toast"></div>
-    <script src="/icons.js"></script>
-    <script type="module" src="/ui-sdk.js"></script>
-    <script type="module" src="/app.js"></script>
+    <script src="/icons.js" onerror="safariFailed('icons.js')"></script>
+    <script
+      type="module"
+      src="/ui-sdk.js"
+      onerror="safariFailed('ui-sdk.js')"
+    ></script>
+    <script
+      type="module"
+      src="/app.js"
+      onerror="safariFailed('app.js ou un de ses modules')"
+    ></script>
   </body>
 </html>

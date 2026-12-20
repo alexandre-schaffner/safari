@@ -95,12 +95,22 @@ const day = (x, year = false) =>
 function notify(msg) {
   toast($("#toast"), msg);
 }
-async function api(input = {}) {
-  const res = await fetch("/api", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+// ready: a response already requested for this input (the boot read).
+async function api(input = {}, ready) {
+  const res =
+    ready ||
+    (await fetch("/api", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(60000),
+    }).catch((e) => {
+      throw Error(
+        e.name === "TimeoutError"
+          ? "Le serveur ne répond pas."
+          : "Serveur injoignable. Relancez-le puis réessayez.",
+      );
+    }));
   let json = await res.json();
   if (!res.ok) throw Error(json.error);
   agency = json.agency;
@@ -125,6 +135,14 @@ const tables = {
 };
 const tabs = ["Itinéraire", "Fiche de coût", "Présentation client"];
 const latest = () => db.versions.find((x) => x.code === code);
+// Every version of the open quote, read on demand and kept until it changes.
+let trail = { key: "", rows: [] };
+async function versionsOf(key) {
+  const id = key + ":" + db.versions.find((x) => x.code === key)?.v;
+  if (trail.key !== id)
+    trail = { key: id, rows: await api({ op: "history", code: key }) };
+  return trail.rows;
+}
 const archived = () => code && v !== latest()?.v;
 const history = () => archived() || (!dirty && q?.locked === "Oui");
 let baseline;
@@ -208,12 +226,7 @@ function render() {
 }
 function list() {
   if (section === "catalog") return catalogList();
-  const rows =
-    section === "quotes"
-      ? db.versions.filter(
-          (x, i, a) => a.findIndex((y) => y.code === x.code) === i,
-        )
-      : db[section];
+  const rows = section === "quotes" ? db.versions : db[section];
   const headings = {
     quotes: ["Voyage", "Client", "Départ", "Prix / pers."],
     clients: ["Client", "Marché", "Type", "Contact"],
@@ -1232,7 +1245,7 @@ function settings(fresh, prices) {
       if (x.sent === "Non") delete x.sentAt;
       if (fresh) {
         x.language = x.customer.language || "Français";
-        applyClientLayout(x, db.versions);
+        applyClientLayout(x, db.layouts);
       }
       finishFinance(x, db);
       if (preview) return x;
@@ -1429,9 +1442,9 @@ async function handle(action) {
     return openVersion(
       a === "latest"
         ? latest()
-        : db.versions.find((x) =>
-            a === "open" ? x.code === i : x.code === code && x.v === i,
-          ),
+        : a === "open"
+          ? db.versions.find((x) => x.code === i)
+          : (await versionsOf(code)).find((x) => x.v === i),
     );
   }
   if (a === "history") {
@@ -1439,8 +1452,7 @@ async function handle(action) {
     modal.setAttribute("aria-label", "Historique des versions");
     modal.innerHTML =
       `<div class="bar"><h2>Versions de ${esc(q.reference || (code ? "C" + code : "…"))}</h2>${btn("close", "", "x", "ghost", "Fermer")}</div>` +
-      (db.versions
-        .filter((x) => x.code === code)
+      ((code ? await versionsOf(code) : [])
         .map((x) =>
           btn(
             "version:" + x.v,
@@ -1530,7 +1542,7 @@ async function handle(action) {
   if (history())
     return notify("Revenez à la version actuelle pour modifier le devis.");
   if (a === "output") {
-    outputDialog(modal, q, change, db.versions);
+    outputDialog(modal, q, change, db.layouts);
     watchDraft(modal.querySelector("form"));
     return;
   }
@@ -2051,7 +2063,7 @@ window.onbeforeunload = (e) => {
   }
 };
 try {
-  db = await api();
+  db = await api({}, await window.safariBoot);
   openVersion(db.versions[0]);
   offerTour(tourApp);
 } catch (e) {

@@ -1,4 +1,5 @@
 import { connect, init, run } from "./db.js";
+import { iconScript } from "./icon-subset.js";
 const env = process.env;
 const agency = env.AGENCY || "demo";
 const db =
@@ -38,11 +39,36 @@ const files = {
   "/demo.js": "demo.js",
   "/calc.js": "calc.js",
   "/style.css": "style.css",
-  "/icons.js": "node_modules/lucide/dist/umd/lucide.min.js",
+  "/icons-full.js": "node_modules/lucide/dist/umd/lucide.min.js",
   "/dm.woff2":
     "node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2",
 };
 const uiBundle = "node_modules/@ui-sdk/web/browser";
+// A missing file would leave the page on its loading screen: stop here.
+const missing = [];
+for (const file of Object.values(files))
+  if (!(await Bun.file(file).exists())) missing.push(file);
+if (missing.length)
+  throw Error("Fichiers introuvables : " + missing.join(", "));
+const sources = Object.values(files).filter(
+  (f) => f.endsWith(".js") && !f.startsWith("node_modules/"),
+);
+const icons = await iconScript(sources, "/icons-full.js");
+const iconTag = '"' + Bun.hash(icons.script).toString(36) + '"';
+// Browsers keep each file and ask whether it changed (304 when it did not).
+function serve(req, file, immutable = false) {
+  const tag =
+    '"' + file.lastModified.toString(36) + "-" + file.size.toString(36) + '"';
+  const headers = {
+    "cache-control": immutable
+      ? "public, max-age=31536000, immutable"
+      : "no-cache",
+    etag: tag,
+  };
+  if (req.headers.get("if-none-match") === tag)
+    return new Response(null, { status: 304, headers });
+  return new Response(file, { headers });
+}
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: env.PORT || 4317,
@@ -51,12 +77,27 @@ const server = Bun.serve({
     let u = new URL(req.url);
     if (!["127.0.0.1", "localhost"].includes(u.hostname))
       return new Response(null, { status: 403 });
+    if (u.pathname === "/icons.js") {
+      const headers = {
+        "content-type": "text/javascript;charset=utf-8",
+        "cache-control": "no-cache",
+        etag: iconTag,
+      };
+      return req.headers.get("if-none-match") === iconTag
+        ? new Response(null, { status: 304, headers })
+        : new Response(icons.script, { headers });
+    }
     if (Object.hasOwn(files, u.pathname))
-      return new Response(Bun.file(files[u.pathname]));
+      return serve(req, Bun.file(files[u.pathname]));
     // UI SDK's prebuilt browser bundle: its files import each other by
     // relative path. Only plain .js file names under that folder are served.
-    if (/^\/ui\/web\/(chunks\/)?[\w.-]+\.js$/.test(u.pathname))
-      return new Response(Bun.file(uiBundle + u.pathname.slice(3)));
+    // Chunk names carry a content hash, so they never change.
+    if (/^\/ui\/web\/(chunks\/)?[\w.-]+\.js$/.test(u.pathname)) {
+      const file = Bun.file(uiBundle + u.pathname.slice(3));
+      if (!(await file.exists())) return new Response(null, { status: 404 });
+      return serve(req, file, u.pathname.startsWith("/ui/web/chunks/"));
+    }
+    if (req.method === "GET") return new Response(null, { status: 404 });
     if (
       u.pathname != "/api" ||
       req.method != "POST" ||
@@ -86,4 +127,4 @@ const server = Bun.serve({
     }
   },
 });
-console.log(server.url.href);
+console.log(server.url.href + " · " + icons.names.length + " icônes");

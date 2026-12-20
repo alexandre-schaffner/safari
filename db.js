@@ -53,10 +53,22 @@ export async function run(
         "select id,kind,data from catalog where agency=$1 order by data->>'name'",
       )
     ).map((x) => ({ ...x.data, id: x.id, category: x.kind }));
+    // Only the current version of each quote: older ones come from "history".
     out.versions = await query(
-      "select code,v,created,data from versions where agency=$1 order by code desc,v desc",
+      "select distinct on (code) code,v,created,data from versions where agency=$1 order by code desc,v desc",
+    );
+    // The newest version saved under each presentation model name.
+    out.layouts = await query(
+      "select distinct on (trim(data->>'outputTemplate')) created,data from versions where agency=$1 and trim(coalesce(data->>'outputTemplate',''))<>'' order by trim(data->>'outputTemplate'),created desc",
     );
     return out;
+  }
+  if (op === "history") {
+    number(code, 1, Number.MAX_SAFE_INTEGER, true);
+    return query(
+      "select code,v,created,data from versions where agency=$1 and code=$2 order by v desc",
+      code,
+    );
   }
   await query("select seq from agencies where id=$1 for update");
   if (op === "revise") {

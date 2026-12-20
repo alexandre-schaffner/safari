@@ -107,11 +107,19 @@ test("Une dérogation sur la prestation survit à la relecture sans modifier V1"
     const call = (payload) => db.tx((tx) => run(tx, "test", payload));
     const [original] = (await call()).versions;
     const data = structuredClone(original.data);
-    Object.assign(data.stops[0].items[0], { customMarkup: "Oui", lineMarkup: 30 });
+    Object.assign(data.stops[0].items[0], {
+      customMarkup: "Oui",
+      lineMarkup: 30,
+    });
     await call({ op: "save", code: original.code, v: 1, data });
-    const [current, previous] = (await call()).versions;
+    const [current, previous] = await call({
+      op: "history",
+      code: original.code,
+    });
     expect(current.data.stops[0].items[0].lineMarkup).toBe(30);
-    expect(current.data.result.base.pp).toBeCloseTo(original.data.result.base.pp + 4.8);
+    expect(current.data.result.base.pp).toBeCloseTo(
+      original.data.result.base.pp + 4.8,
+    );
     expect(previous.data).toEqual(original.data);
   } finally {
     await db.close();

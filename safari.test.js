@@ -76,7 +76,7 @@ test("PostgreSQL : deux agences, références, historique et concurrence", async
     let save = { op: "save", code: row.code, v: 1, data };
     await call("A", save);
     await expect(call("A", save)).rejects.toThrow();
-    let [current, old] = (await call("A")).versions;
+    let [current, old] = await call("A", { op: "history", code: row.code });
     expect(current.data.result.base.net).toBe(row.data.result.base.net + 192);
     expect(old.data).toEqual(row.data);
   } finally {
@@ -210,7 +210,7 @@ test("cycle complet : création en agence vide, grille et archive après mise à
       id,
     );
     await call({ op: "save", code, v: 1, data: { ...row.data, fx: 5000 } });
-    const [newer, old] = (await call()).versions;
+    const [newer, old] = await call({ op: "history", code });
     expect(newer.data.result.base.net).toBe(805.5);
     expect(old.data.result.base.net).toBe(958.93);
     expect(newer.data.reference).toBe(old.data.reference);
